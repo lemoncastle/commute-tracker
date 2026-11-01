@@ -1,0 +1,14 @@
+services:
+  commute-tracker:
+    build: .
+    image: commute-tracker:latest
+    container_name: commute-tracker
+    restart: unless-stopped
+    ports:
+      - "8099:8000"          # host port : container port. Change 8099 if it clashes.
+    environment:
+      TZ: America/Los_Angeles   # your timezone (IANA name); used for weekday/hour stats
+      COMMUTE_TIMEOUT_HOURS: "4"     # an unfinished commute is auto-closed after this long
+      DB_PATH: /data/commutes.db
+    volumes:
+      - /DATA/AppData/commute-tracker/data:/data   # persistent database (ZimaOS AppData folder)

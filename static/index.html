@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#edf1f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e161d" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Commutes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
+  <title>Commute Tracker</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-state="idle">
+  <main>
+    <!-- TRACK -->
+    <section id="view-track" class="view">
+      <h1 class="sr-only">Track a commute</h1>
+
+      <p id="status" class="status" aria-live="polite">Loading…</p>
+
+      <div class="segmented" role="group" aria-label="Direction" id="direction-picker">
+        <button type="button" data-direction="to_work" aria-pressed="true">To work</button>
+        <button type="button" data-direction="to_home" aria-pressed="false">To home</button>
+      </div>
+
+      <button id="main-button" class="main-button" type="button" disabled>
+        <span id="btn-time" class="btn-time" hidden></span>
+        <span id="btn-label" class="btn-label">Start commute</span>
+      </button>
+
+      <button id="discard" class="link" type="button" hidden>Discard this commute</button>
+
+      <div class="section-head">
+        <h2>Recent commutes</h2>
+        <button id="add-commute" class="chip" type="button">Add commute</button>
+      </div>
+      <ul id="recent" class="recent"></ul>
+      <p id="recent-empty" class="empty" hidden>No commutes yet. Tap Start commute when you leave, or add one by hand.</p>
+      <nav id="pager" class="pager" aria-label="Pages" hidden>
+        <button type="button" id="prev-page" class="chip">Previous</button>
+        <span id="page-label" aria-live="polite"></span>
+        <button type="button" id="next-page" class="chip">Next</button>
+      </nav>
+    </section>
+
+    <!-- STATS -->
+    <section id="view-stats" class="view" hidden>
+      <h1 class="sr-only">Stats</h1>
+
+      <div class="segmented" role="group" aria-label="Time period" id="period-filter">
+        <button type="button" data-period="week" aria-pressed="false">Week</button>
+        <button type="button" data-period="month" aria-pressed="true">Month</button>
+        <button type="button" data-period="6months" aria-pressed="false">6 months</button>
+        <button type="button" data-period="all" aria-pressed="false">All</button>
+      </div>
+
+      <div class="segmented" role="group" aria-label="Direction" id="stats-filter">
+        <button type="button" data-stats="all" aria-pressed="true">All</button>
+        <button type="button" data-stats="to_work" aria-pressed="false">To work</button>
+        <button type="button" data-stats="to_home" aria-pressed="false">To home</button>
+      </div>
+
+      <p id="stats-range" class="range"></p>
+
+      <p id="stats-empty" class="empty" hidden>No finished commutes here yet. Track one and your stats will show up.</p>
+
+      <div id="stats-body" hidden>
+        <dl class="headline">
+          <div class="average"><dt>Average</dt><dd id="s-avg"></dd></div>
+          <div><dt>Median</dt><dd id="s-median"></dd></div>
+          <div><dt>Fastest</dt><dd id="s-min"></dd></div>
+          <div><dt>Slowest</dt><dd id="s-max"></dd></div>
+          <div><dt>Commutes</dt><dd id="s-count"></dd></div>
+          <div class="wide" id="s-rating-cell" hidden><dt>Average rating</dt><dd id="s-rating"></dd></div>
+        </dl>
+
+        <h2>By day of week</h2>
+        <ul id="by-weekday" class="bars"></ul>
+
+        <h2>By departure hour</h2>
+        <ul id="by-hour" class="bars"></ul>
+
+        <h2 id="trend-title">Average over time</h2>
+        <div id="trend" class="trend"></div>
+
+        <h2>Time spent commuting</h2>
+        <dl id="totals" class="totals"></dl>
+      </div>
+
+      <p class="footnote">
+        Times leave out any stops. Days and hours use <span id="tz"></span>
+        <span id="excluded" hidden></span>
+        <a href="/api/export.csv" download>Download all data (CSV)</a>
+      </p>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" data-view="track" aria-current="page">Track</button>
+    <button type="button" data-view="stats">Stats</button>
+  </nav>
+
+
+  <dialog id="rate-dialog" aria-labelledby="rate-title">
+    <form id="rate-form">
+      <h2 id="rate-title">Commute saved</h2>
+      <p id="rate-sub" class="muted"></p>
+      <div class="field">
+        <span class="field-label" id="rate-rating-label">How was it?</span>
+        <div class="rating" id="rate-rating" role="group" aria-labelledby="rate-rating-label"></div>
+      </div>
+      <label class="field">Notes
+        <textarea id="rate-notes" rows="3" maxlength="500" placeholder="Traffic, route, anything worth remembering"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" id="rate-skip" class="secondary">Skip</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form" novalidate>
+      <h2 id="edit-title">Edit commute</h2>
+      <p id="edit-info" class="info" hidden></p>
+      <div class="segmented" role="group" aria-label="Direction" id="edit-direction">
+        <button type="button" data-direction="to_work" aria-pressed="true">To work</button>
+        <button type="button" data-direction="to_home" aria-pressed="false">To home</button>
+      </div>
+      <label class="field">Left at <input type="datetime-local" id="edit-start" required></label>
+      <label class="field">Arrived at <input type="datetime-local" id="edit-end" required></label>
+      <div class="field">
+        <span class="field-label" id="edit-rating-label">Rating</span>
+        <div class="rating" id="edit-rating" role="group" aria-labelledby="edit-rating-label"></div>
+      </div>
+      <div class="field">
+        <span class="field-label">Stops</span>
+        <ul id="stops-list" class="stops"></ul>
+        <button type="button" id="add-stop" class="chip">Add stop</button>
+      </div>
+      <label class="field">Notes <textarea id="edit-notes" rows="3" maxlength="500"></textarea></label>
+      <p id="edit-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="edit-delete" class="danger">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" id="edit-cancel" class="secondary">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

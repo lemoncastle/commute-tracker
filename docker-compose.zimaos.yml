@@ -1,0 +1,34 @@
+# For ZimaOS: Home screen > "+" > Install a customized app > import icon (top right) > paste this file.
+# Build the image once first:  sudo docker compose build
+#
+# Before importing, replace YOUR_SERVER_IP below with your server's IP address.
+name: commute-tracker
+
+services:
+  commute-tracker:
+    image: commute-tracker:latest
+    pull_policy: never
+    container_name: commute-tracker
+    restart: unless-stopped
+    ports:
+      - "8099:8000"
+    environment:
+      TZ: America/Los_Angeles
+      COMMUTE_TIMEOUT_HOURS: "4"
+      DB_PATH: /data/commutes.db
+    volumes:
+      - /DATA/AppData/commute-tracker/data:/data
+
+x-casaos:
+  main: commute-tracker
+  index: /
+  port_map: "8099"
+  scheme: http
+  icon: http://192.168.1.3:8099/static/icon.png
+  title:
+    en_US: Commute Tracker
+  tagline:
+    en_US: Track and rate your daily commute
+  description:
+    en_US: Start and end commutes with one tap, rate and annotate them, and see averages by day, hour and period.
+  category: Utilities

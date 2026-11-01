@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DB_PATH=/data/commutes.db \
+    TZ=America/Los_Angeles
+
+WORKDIR /srv
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app ./app
+COPY static ./static
+
+# The database lives here. Mount a host folder over it so data survives rebuilds.
+RUN mkdir -p /data
+VOLUME /data
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status')" || exit 1
+
+# One worker on purpose: SQLite is happiest with a single writer process.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

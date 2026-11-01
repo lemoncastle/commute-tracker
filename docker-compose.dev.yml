@@ -1,0 +1,13 @@
+# Optional: run locally with live code reload.   docker compose -f docker-compose.dev.yml up --build
+services:
+  commute-tracker:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      TZ: America/Los_Angeles
+    volumes:
+      - ./data:/data
+      - ./app:/srv/app
+      - ./static:/srv/static
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
