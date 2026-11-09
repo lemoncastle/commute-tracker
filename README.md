@@ -15,106 +15,133 @@ docker-compose.dev.yml      optional: develop inside Docker
 
 ---
 
-## 1. Run it on your computer (development)
+## Run locally
 
-Needs Python 3.10 or newer. Open a terminal in the project folder.
+Run these commands from the project folder. Choose Python or Docker.
+
+### Python
+
+Requires Python 3.10 or newer. Create the virtual environment and install dependencies once:
 
 **Windows (PowerShell)**
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:TZ = "America/Los_Angeles"
-uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again.
+Then start the app with:
 
-**Linux**
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+**Linux / macOS**
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-export TZ=America/Los_Angeles
-uvicorn app.main:app --reload
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-Open http://localhost:8000. The database is created in `data/commutes.db`. Python changes reload automatically; for HTML, CSS or JS just refresh the page.
+Then start the app with:
 
-To try it on your iPhone while developing, add `--host 0.0.0.0` to the `uvicorn` command and open `http://<your-computer-ip>:8000`.
+```bash
+.venv/bin/python -m uvicorn app.main:app --reload
+```
 
-*Prefer Docker?* With Docker Desktop (Windows) or Docker (Linux): `docker compose -f docker-compose.dev.yml up --build`.
+Open [localhost:8000](http://localhost:8000). Press **Ctrl+C** to stop. Next time, run just the start command.
+
+Data is saved in `data/commutes.db`. Python changes reload automatically; refresh the browser after changing HTML, CSS, or JavaScript. The default timezone is `America/Los_Angeles`; set `TZ` before starting if you use another timezone.
+
+To test on your phone, add `--host 0.0.0.0` to the start command. On the same network, open `http://YOUR_COMPUTER_IP:8000`.
+
+### Docker
+
+With Docker and Docker Compose installed and running:
+
+```bash
+docker compose -f docker-compose.dev.yml up --build
+```
+
+Open [localhost:8000](http://localhost:8000). Data is saved in `data/commutes.db`, and code changes reload as above. Press **Ctrl+C** to stop.
 
 ---
 
-## 2. Install on ZimaOS (first time)
+## Deploy to your server
 
-You need SSH enabled on ZimaOS. Replace `USER` and `SERVER_IP` with your ZimaOS username and its IP address. Connect WireGuard first if you are away from home.
+These steps use Docker Compose on ZimaOS and store data under `/DATA/AppData`. You need SSH access and Docker Compose on the server. Replace `USER` and `SERVER_IP` in the commands below. Connect WireGuard first if you are away from home.
 
-**Step 1: copy the project to the server.** Run this in the project folder on your computer (PowerShell or Linux terminal, same command):
+### 1. Copy the app from your computer
+
+Run from the project folder in PowerShell or a Linux/macOS terminal:
 
 ```bash
 ssh USER@SERVER_IP "mkdir -p /DATA/AppData/commute-tracker-src"
 scp -r app static Dockerfile requirements.txt docker-compose.yml docker-compose.zimaos.yml USER@SERVER_IP:/DATA/AppData/commute-tracker-src/
 ```
 
-(You can also drag the files into that folder with the ZimaOS Files app.)
-
-**Step 2: build the image on the server.**
+### 2. Build and start it on the server
 
 ```bash
 ssh USER@SERVER_IP
 cd /DATA/AppData/commute-tracker-src
-sudo docker compose build
+sudo docker compose up -d --build
 ```
 
-**Step 3: add it to ZimaOS.**
+If needed, edit `TZ` in `docker-compose.yml` before starting.
 
-1. Edit `docker-compose.zimaos.yml` (`nano docker-compose.zimaos.yml`): replace `YOUR_SERVER_IP` with the server's IP and check `TZ`.
-2. On the ZimaOS home screen click **+**, then **Install a customized app**, then the import icon at the top right.
-3. Paste the contents of `docker-compose.zimaos.yml` and click **Install**.
+Open `http://SERVER_IP:8099`. The app runs in the background and restarts with the server. On iPhone, use **Share → Add to Home Screen** for quick access.
 
-The app appears on the home screen as **Commute Tracker**. Open `http://SERVER_IP:8099` (it is on port 8099) and, on your iPhone, use Share, then **Add to Home Screen**.
-
-> ZimaOS 1.7 and newer only shows apps on the home screen when they were installed through the **+** button. A container started with a plain `docker compose up` works but has no icon.
-
-**If the install says it cannot pull `commute-tracker`**, start it from the terminal instead; it will show under **My Apps**:
+To check whether it started, run on the server:
 
 ```bash
-sudo docker run -d --name commute-tracker --restart unless-stopped \
-  -p 8099:8000 -e TZ=America/Los_Angeles -e COMMUTE_TIMEOUT_HOURS=4 \
-  -v /DATA/AppData/commute-tracker/data:/data commute-tracker:latest
+sudo docker compose ps
+sudo docker compose logs --tail=50
 ```
 
----
+### Optional: install through the ZimaOS home screen
 
-## 3. Update after changing the code
+For ZimaOS home-screen integration, use this route **instead of** the `up -d --build` command above:
 
-1. Copy the changed files over (same `scp` command as Step 1) and rebuild:
+1. In `/DATA/AppData/commute-tracker-src` on the server, run `sudo docker compose build`.
+2. In `docker-compose.zimaos.yml`, change the `icon` URL to `http://SERVER_IP:8099/static/icon.png` using your actual server IP. Check `TZ` too.
+3. In ZimaOS, select **+ → Install a customized app → import**, paste the contents of that file, and install.
 
-   ```bash
-   ssh USER@SERVER_IP
-   cd /DATA/AppData/commute-tracker-src
-   sudo docker compose build
-   ```
-
-2. Recreate the container so it uses the new image:
-
-   ```bash
-   sudo docker compose -f docker-compose.zimaos.yml up -d
-   ```
-
-   A plain `docker restart` is **not** enough: it keeps running the old image.
-
-If the home screen icon disappears after this, uninstall the app from ZimaOS and import `docker-compose.zimaos.yml` again (Step 3). Your data is kept either way, because it lives outside the container.
-
-Before big updates, make a backup (below). The database upgrades itself on startup.
+If you already started the terminal deployment, run `sudo docker compose down` from the server's source folder before importing. Both routes use the same container name and saved data folder.
 
 ---
 
-## 4. Your data and backups
+## Update the server after changing code
+
+**On your computer**, run the copy command again from the project folder:
+
+```bash
+scp -r app static Dockerfile requirements.txt docker-compose.yml docker-compose.zimaos.yml USER@SERVER_IP:/DATA/AppData/commute-tracker-src/
+```
+
+This replaces the server's Compose files too. Keep any custom timezone, port, or icon settings in the files you copy.
+
+**Connect to the server**, then back up the running app, rebuild, and recreate it:
+
+```bash
+ssh USER@SERVER_IP
+cd /DATA/AppData/commute-tracker-src
+sudo docker exec commute-tracker python -m app.backup
+sudo docker compose up -d --build
+```
+
+If you installed through ZimaOS, replace the last command with:
+
+```bash
+sudo docker compose build
+sudo docker compose -f docker-compose.zimaos.yml up -d --force-recreate
+```
+
+Refresh the browser after updating. Restarting the old container alone does not load new code. Your saved commutes stay in `/DATA/AppData/commute-tracker/data`; the database upgrades itself on startup.
+
+---
+
+## Your data and backups
 
 Everything is in one file: `/DATA/AppData/commute-tracker/data/commutes.db`.
 
