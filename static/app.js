@@ -22,12 +22,15 @@ const state = {
   pages: 1,
   statsDirection: "all",
   statsPeriod: "month",
-  editingId: null,          // null = adding a new commute
   ratedId: null,
 };
 
 const PER_PAGE = 10;
 let rateRating, editRating, editDirection = "to_work";
+let originalEdit;
+let recentRequest = 0;
+let statsRequest = 0;
+const originalStops = new WeakMap();
 
 /* ---------- helpers ---------- */
 
@@ -139,8 +142,12 @@ async function refreshStatus() {
   renderTrack();
   if (data.just_timed_out) {
     toast(`Your commute timed out after ${state.timeoutSeconds / 3600} hours. Tap it in Recent commutes to set the real end time.`);
-    loadRecent().catch(() => {});
   }
+}
+
+async function refreshTrack() {
+  await refreshStatus();
+  await loadRecent();
 }
 
 function renderTrack() {
@@ -166,7 +173,7 @@ function renderTrack() {
       // Past the timeout: ask the server to close it (at most every 5 seconds).
       if (elapsed > state.timeoutSeconds && Date.now() - state.lastTimeoutCheck > 5000) {
         state.lastTimeoutCheck = Date.now();
-        refreshStatus().catch(() => {});
+        refreshTrack().catch(() => {});
       }
     };
     tick();
@@ -220,7 +227,9 @@ async function onDiscard() {
 /* ---------- recent list ---------- */
 
 async function loadRecent() {
+  const request = ++recentRequest;
   const data = await api(`/api/commutes?limit=${PER_PAGE}&offset=${(state.page - 1) * PER_PAGE}`);
+  if (request !== recentRequest) return;
   state.pages = Math.max(1, Math.ceil(data.total / PER_PAGE));
   if (state.page > state.pages) {        // e.g. you deleted the last item on the last page
     state.page = state.pages;
@@ -313,7 +322,7 @@ async function onRateSubmit(event) {
       body: JSON.stringify({ rating, notes }),
     });
     toast("Saved");
-    loadRecent();
+    loadRecent().catch((err) => toast(err.message));
   } catch (err) {
     toast(err.message);
   }
@@ -345,19 +354,21 @@ function addStopRow(stop) {
     field("Continued", stop ? toTimeInput(new Date(stop.ended_at)) : ""),
     remove
   );
+  if (stop) originalStops.set(li, stop);
   $("#stops-list").append(li);
 }
 
 function openEditDialog(row) {
   const adding = !row;
-  state.editingId = adding ? null : row.id;
   $("#edit-title").textContent = adding ? "Add commute" : "Edit commute";
   $("#edit-delete").hidden = adding;
   $("#edit-error").hidden = true;
 
   const info = $("#edit-info");
   info.hidden = adding || !row.timed_out;
-  info.textContent = "This commute timed out, so its end time is a guess and it is left out of your stats. Set the real end time and save.";
+  const confirmation = $("#confirm-end");
+  confirmation.checked = false;
+  confirmation.parentElement.hidden = info.hidden;
 
   editDirection = adding ? guessDirection() : row.direction;
   setPressed($$("#edit-direction button"), (b) => b.dataset.direction === editDirection);
@@ -370,6 +381,11 @@ function openEditDialog(row) {
   $("#stops-list").replaceChildren();
   if (!adding) row.stops.forEach(addStopRow);
   $("#edit-notes").value = adding ? "" : row.notes || "";
+  originalEdit = adding ? null : {
+    row,
+    start: $("#edit-start").value,
+    end: $("#edit-end").value,
+  };
   $("#edit-dialog").showModal();
 }
 
@@ -381,8 +397,13 @@ async function onEditSubmit(event) {
     el.hidden = false;
   };
 
-  const start = new Date($("#edit-start").value);
-  const end = new Date($("#edit-end").value);
+  const startInput = $("#edit-start").value;
+  const endInput = $("#edit-end").value;
+  const row = originalEdit?.row;
+  const startChanged = startInput !== originalEdit?.start;
+  const endChanged = endInput !== originalEdit?.end;
+  const start = new Date(startChanged ? startInput : row.started_at);
+  const end = new Date(endChanged ? endInput : row.ended_at);
   if (isNaN(start) || isNaN(end)) return showError("Enter both a start and an end time.");
   if (end <= start) return showError("The end time must be after the start time.");
 
@@ -391,29 +412,46 @@ async function onEditSubmit(event) {
   for (const li of $$("#stops-list li")) {
     const [from, to] = $$("input", li).map((i) => i.value);
     if (!from || !to) return showError("Fill in both times for each stop, or remove it.");
+    const previous = originalStops.get(li);
+    if (previous &&
+        from === toTimeInput(new Date(previous.started_at)) &&
+        to === toTimeInput(new Date(previous.ended_at))) {
+      stops.push({ started_at: previous.started_at, ended_at: previous.ended_at });
+      continue;
+    }
     const stopStart = atOrAfter(start, from);
     const stopEnd = atOrAfter(stopStart, to);
     stops.push({ started_at: stopStart.toISOString(), ended_at: stopEnd.toISOString() });
   }
 
-  const payload = {
-    direction: editDirection,
-    started_at: start.toISOString(),
-    ended_at: end.toISOString(),
-    rating: editRating.get(),
-    notes: $("#edit-notes").value.trim(),
-    stops,
-  };
+  const rating = editRating.get();
+  const notes = $("#edit-notes").value.trim();
+  const payload = {};
+  if (startChanged) payload.started_at = start.toISOString();
+  if (endChanged || (row?.timed_out && $("#confirm-end").checked)) {
+    payload.ended_at = end.toISOString();
+  }
+  if (!row || editDirection !== row.direction) payload.direction = editDirection;
+  if (!row || rating !== row.rating) payload.rating = rating;
+  if (!row || notes !== (row.notes || "")) payload.notes = notes;
+  if (!row || stops.length !== row.stops.length || stops.some((stop, i) =>
+    stop.started_at !== row.stops[i].started_at || stop.ended_at !== row.stops[i].ended_at
+  )) payload.stops = stops;
+
+  if (Object.keys(payload).length === 0) {
+    $("#edit-dialog").close();
+    return;
+  }
   try {
-    if (state.editingId == null) {
+    if (!row) {
       await api("/api/commutes", { method: "POST", body: JSON.stringify(payload) });
       state.page = 1;
     } else {
-      await api(`/api/commutes/${state.editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
+      await api(`/api/commutes/${row.id}`, { method: "PATCH", body: JSON.stringify(payload) });
     }
     $("#edit-dialog").close();
     toast("Saved");
-    loadRecent();
+    loadRecent().catch((err) => toast(err.message));
   } catch (err) {
     showError(err.message);
   }
@@ -422,10 +460,10 @@ async function onEditSubmit(event) {
 async function onEditDelete() {
   if (!confirm("Delete this commute?")) return;
   try {
-    await api(`/api/commutes/${state.editingId}`, { method: "DELETE" });
+    await api(`/api/commutes/${originalEdit.row.id}`, { method: "DELETE" });
     $("#edit-dialog").close();
     toast("Commute deleted");
-    loadRecent();
+    loadRecent().catch((err) => toast(err.message));
   } catch (err) {
     $("#edit-error").textContent = err.message;
     $("#edit-error").hidden = false;
@@ -435,7 +473,9 @@ async function onEditDelete() {
 /* ---------- stats view ---------- */
 
 async function loadStats() {
+  const request = ++statsRequest;
   const data = await api(`/api/stats?direction=${state.statsDirection}&period=${state.statsPeriod}`);
+  if (request !== statsRequest) return;
   $("#tz").textContent = data.timezone;
 
   const excluded = $("#excluded");
@@ -579,8 +619,8 @@ function showView(name) {
   });
   history.replaceState(null, "", name === "stats" ? "#stats" : "#");
   window.scrollTo(0, 0);
-  if (name === "stats") loadStats().catch((e) => toast(e.message));
-  else Promise.all([refreshStatus(), loadRecent()]).catch((e) => { toast(e.message); renderTrack(); });
+  if (name === "stats") refreshStatus().then(loadStats).catch((e) => toast(e.message));
+  else refreshTrack().catch((e) => { toast(e.message); renderTrack(); });
 }
 
 function init() {
@@ -641,7 +681,7 @@ function init() {
 
   // Re-sync when the app comes back to the foreground (e.g. phone unlocked).
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !$("#view-track").hidden) refreshStatus().catch(() => {});
+    if (!document.hidden && !$("#view-track").hidden) refreshTrack().catch(() => {});
   });
 
   showView(location.hash === "#stats" ? "stats" : "track");

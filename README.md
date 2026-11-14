@@ -168,7 +168,7 @@ Set these under `environment:` in the compose file.
 ## How it behaves
 
 - **Direction:** before 12:00 it selects To work, after 12:00 To home.
-- **Timeout:** an unfinished commute is closed at start + 4 hours, marked **Timed out**, and left out of stats until you fix its end time. This is checked when you open the app, not in the background.
+- **Timeout:** an unfinished commute is closed at start + 4 hours, marked **Timed out**, and left out of stats until you set or confirm its arrival time. The app checks when it opens and while the Track timer is running.
 - **Edit:** tap a recent commute to change times, direction, stops, rating or notes, or delete it. **Add commute** records one by hand.
 - **Stops:** in the edit screen, add stops with a stopped and continued time. Stats use moving time (total minus stops); the list shows the full time.
 - **Stats:** filter by week (last 7 days), month (last 30), 6 months, or all, and by direction.
@@ -187,3 +187,5 @@ Set these under `environment:` in the compose file.
 | DELETE | `/api/commutes/{id}` | Delete a commute |
 | GET | `/api/stats?direction=all&period=month` | Stats (`period`: `week`, `month`, `6months`, `all`) |
 | GET | `/api/export.csv` | Download all data |
+
+API clients can call `GET /api/status` before fetching history or stats to apply the timeout. The Docker health check uses `GET /api/health`, which returns 204 without changing data.

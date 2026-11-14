@@ -37,8 +37,6 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
 
     trips, excluded = [], 0
     for r in rows:
-        if not r["ended_at"]:
-            continue
         if r["timed_out"]:
             excluded += 1
             continue

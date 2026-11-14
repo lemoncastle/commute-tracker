@@ -72,6 +72,11 @@ def _timeout_label() -> str:
     return f"{hours:g} hour" + ("" if hours == 1 else "s")
 
 
+@app.get("/api/health", status_code=204, include_in_schema=False)
+def health():
+    return Response(status_code=204)
+
+
 @app.get("/api/status")
 def status():
     """Is a commute running? Also closes a commute that has passed the timeout, and
@@ -133,11 +138,7 @@ def edit_commute(commute_id: int, body: CommuteUpdate):
 def list_commutes(limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0)):
     """One page of finished commutes, newest first, plus the total count."""
 
-    def run(db):
-        service.close_stale(db)
-        return service.list_finished(db, limit, offset)
-
-    items, total = _call(run)
+    items, total = _call(service.list_finished, limit, offset)
     return {"items": items, "total": total}
 
 
@@ -153,21 +154,12 @@ def stats(
     direction: Literal["all", "to_work", "to_home"] = "all",
     period: Literal["week", "month", "6months", "all"] = "all",
 ):
-    def run(db):
-        service.close_stale(db)
-        return service.stats_rows(db)
-
-    return build_stats(_call(run), direction, period)
+    return build_stats(_call(service.stats_rows), direction, period)
 
 
 @app.get("/api/export.csv")
 def export_csv():
-    def run(db):
-        rows = db.execute("SELECT * FROM commutes ORDER BY started_at").fetchall()
-        stops = service._stops_for(db, [r["id"] for r in rows])
-        return [service.serialize(r, stops[r["id"]]) for r in rows]
-
-    commutes = _call(run)
+    commutes = _call(service.list_for_export)
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(

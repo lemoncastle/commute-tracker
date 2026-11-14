@@ -76,6 +76,11 @@ def _out(db, row):
     return serialize(row, _stops_for(db, [row["id"]])[row["id"]])
 
 
+def _serialize_rows(db, rows):
+    stops = _stops_for(db, [row["id"] for row in rows])
+    return [serialize(row, stops[row["id"]]) for row in rows]
+
+
 def get_active(db):
     return db.execute("SELECT * FROM commutes WHERE ended_at IS NULL").fetchone()
 
@@ -90,11 +95,11 @@ def close_stale(db, now=None):
     started = _parse(row["started_at"])
     if now - started < TIMEOUT:
         return None
-    db.execute(
-        "UPDATE commutes SET ended_at = ?, timed_out = 1 WHERE id = ?",
+    updated = db.execute(
+        "UPDATE commutes SET ended_at = ?, timed_out = 1 WHERE id = ? AND ended_at IS NULL",
         (_iso(started + TIMEOUT), row["id"]),
     )
-    return _row(db, row["id"])
+    return _row(db, row["id"]) if updated.rowcount else None
 
 
 def start(db, direction, now=None):
@@ -238,8 +243,12 @@ def list_finished(db, limit, offset=0):
         "SELECT * FROM commutes WHERE ended_at IS NOT NULL ORDER BY started_at DESC LIMIT ? OFFSET ?",
         (limit, offset),
     ).fetchall()
-    stops = _stops_for(db, [r["id"] for r in rows])
-    return [serialize(r, stops[r["id"]]) for r in rows], total
+    return _serialize_rows(db, rows), total
+
+
+def list_for_export(db):
+    rows = db.execute("SELECT * FROM commutes ORDER BY started_at").fetchall()
+    return _serialize_rows(db, rows)
 
 
 def stats_rows(db):

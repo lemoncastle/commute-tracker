@@ -130,13 +130,14 @@
   <dialog id="edit-dialog" aria-labelledby="edit-title">
     <form id="edit-form" novalidate>
       <h2 id="edit-title">Edit commute</h2>
-      <p id="edit-info" class="info" hidden></p>
+      <p id="edit-info" class="info" hidden>This commute timed out. Set the real arrival time or confirm the displayed time to include it in stats.</p>
       <div class="segmented" role="group" aria-label="Direction" id="edit-direction">
         <button type="button" data-direction="to_work" aria-pressed="true">To work</button>
         <button type="button" data-direction="to_home" aria-pressed="false">To home</button>
       </div>
       <label class="field">Left at <input type="datetime-local" id="edit-start" required></label>
       <label class="field">Arrived at <input type="datetime-local" id="edit-end" required></label>
+      <label hidden><input type="checkbox" id="confirm-end"> Confirm displayed arrival time</label>
       <div class="field">
         <span class="field-label" id="edit-rating-label">Rating</span>
         <div class="rating" id="edit-rating" role="group" aria-labelledby="edit-rating-label"></div>

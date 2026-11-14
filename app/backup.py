@@ -4,7 +4,10 @@
 """
 
 import sqlite3
+from contextlib import closing
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .database import DB_PATH
 
@@ -13,15 +16,14 @@ def main() -> None:
     target_dir = DB_PATH.parent / "backups"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"commutes-{date.today().isoformat()}.db"
-    if target.exists():
-        target.unlink()
-
-    src = sqlite3.connect(DB_PATH)
-    dst = sqlite3.connect(target)
-    with dst:
-        src.backup(dst)
-    src.close()
-    dst.close()
+    with TemporaryDirectory(dir=target_dir) as temp_dir:
+        temporary = Path(temp_dir) / target.name
+        with (
+            closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(temporary)) as dst,
+        ):
+            src.backup(dst)
+        temporary.replace(target)
     print(f"Backup written to {target}")
 
 
