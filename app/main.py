@@ -4,12 +4,13 @@ import csv
 import io
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from . import service
 from .database import get_db, init_db, utc_now_iso
@@ -18,6 +19,9 @@ from .stats import build_stats
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 Direction = Literal["to_work", "to_home"]
+Location = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+DistanceMiles = Annotated[float, Field(ge=0.01, allow_inf_nan=False, strict=True)]
+TargetMinutes = Annotated[int, Field(ge=1, le=1440, strict=True)]
 
 
 @asynccontextmanager
@@ -27,6 +31,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Commute Tracker", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_, exc: RequestValidationError):
+    # Raw inputs can contain addresses or numbers JSON cannot serialize.
+    detail = [{key: error[key] for key in ("loc", "msg", "type")} for error in exc.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 class StartRequest(BaseModel):
@@ -56,6 +67,19 @@ class CommuteUpdate(BaseModel):
     rating: int | None = Field(None, ge=1, le=5)
     notes: str | None = None
     stops: list[StopIn] | None = None
+    origin: Location | None = None
+    destination: Location | None = None
+    distance_miles: DistanceMiles | None = None
+    target_minutes: TargetMinutes | None = None
+
+
+class RouteSettings(BaseModel):
+    home: Location | None
+    work: Location | None
+    to_work_distance_miles: DistanceMiles | None
+    to_work_target_minutes: TargetMinutes | None
+    to_home_distance_miles: DistanceMiles | None
+    to_home_target_minutes: TargetMinutes | None
 
 
 def _call(fn, *args, **kwargs):
@@ -157,6 +181,16 @@ def stats(
     return build_stats(_call(service.stats_rows), direction, period)
 
 
+@app.get("/api/settings", response_model=RouteSettings)
+def get_settings():
+    return _call(service.get_route_settings)
+
+
+@app.put("/api/settings", response_model=RouteSettings)
+def put_settings(body: RouteSettings):
+    return _call(service.save_route_settings, body.model_dump())
+
+
 @app.get("/api/export.csv")
 def export_csv():
     commutes = _call(service.list_for_export)
@@ -164,14 +198,15 @@ def export_csv():
     writer = csv.writer(out)
     writer.writerow(
         ["id", "direction", "started_at_utc", "ended_at_utc", "duration_seconds",
-         "stop_seconds", "stops", "rating", "notes", "timed_out"]
+         "stop_seconds", "stops", "rating", "notes", "timed_out", "distance_miles", "target_minutes"]
     )
     for s in commutes:
         stops = ";".join(f"{x['started_at']}|{x['ended_at']}" for x in s["stops"])
         writer.writerow(
             [s["id"], s["direction"], s["started_at"], s["ended_at"] or "",
              s["duration_seconds"] if s["duration_seconds"] is not None else "",
-             s["stop_seconds"], stops, s["rating"] or "", s["notes"] or "", int(s["timed_out"])]
+             s["stop_seconds"], stops, s["rating"] or "", s["notes"] or "", int(s["timed_out"]),
+             s["distance_miles"], s["target_minutes"]]
         )
     return Response(
         out.getvalue(),

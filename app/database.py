@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS commutes (
     ended_at   TEXT,            -- NULL while the commute is in progress
     rating     INTEGER CHECK (rating BETWEEN 1 AND 5),
     notes      TEXT,
-    timed_out  INTEGER NOT NULL DEFAULT 0   -- 1 = auto-closed after the timeout
+    timed_out  INTEGER NOT NULL DEFAULT 0,  -- 1 = auto-closed after the timeout
+    origin     TEXT,
+    destination TEXT,
+    distance_miles REAL,
+    target_minutes INTEGER
 );
 
 -- At most one commute can be open (ended_at IS NULL) at any time.
@@ -33,6 +37,17 @@ CREATE TABLE IF NOT EXISTS stops (
     ended_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_stops_commute ON stops (commute_id);
+
+CREATE TABLE IF NOT EXISTS route_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    home TEXT,
+    work TEXT,
+    to_work_distance_miles REAL,
+    to_work_target_minutes INTEGER,
+    to_home_distance_miles REAL,
+    to_home_target_minutes INTEGER
+);
+INSERT OR IGNORE INTO route_settings (id) VALUES (1);
 """
 
 
@@ -69,6 +84,10 @@ MIGRATIONS = {
     "rating": "ALTER TABLE commutes ADD COLUMN rating INTEGER CHECK (rating BETWEEN 1 AND 5)",
     "notes": "ALTER TABLE commutes ADD COLUMN notes TEXT",
     "timed_out": "ALTER TABLE commutes ADD COLUMN timed_out INTEGER NOT NULL DEFAULT 0",
+    "origin": "ALTER TABLE commutes ADD COLUMN origin TEXT",
+    "destination": "ALTER TABLE commutes ADD COLUMN destination TEXT",
+    "distance_miles": "ALTER TABLE commutes ADD COLUMN distance_miles REAL",
+    "target_minutes": "ALTER TABLE commutes ADD COLUMN target_minutes INTEGER",
 }
 
 

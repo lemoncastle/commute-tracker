@@ -9,6 +9,7 @@ MAX_DURATION = timedelta(hours=24)
 FUTURE_SLACK = timedelta(minutes=5)
 MAX_NOTES = 500
 MAX_STOPS = 10
+ROUTE_FIELDS = ("origin", "destination", "distance_miles", "target_minutes")
 
 
 class ServiceError(Exception):
@@ -28,6 +29,39 @@ def _iso(dt: datetime) -> str:
 
 def _parse(s: str) -> datetime:
     return datetime.fromisoformat(s)
+
+
+def get_route_settings(db):
+    return dict(db.execute(
+        """SELECT home, work, to_work_distance_miles, to_work_target_minutes,
+                  to_home_distance_miles, to_home_target_minutes
+           FROM route_settings WHERE id = 1"""
+    ).fetchone())
+
+
+def save_route_settings(db, settings):
+    db.execute(
+        """UPDATE route_settings
+           SET home = :home, work = :work,
+               to_work_distance_miles = :to_work_distance_miles,
+               to_work_target_minutes = :to_work_target_minutes,
+               to_home_distance_miles = :to_home_distance_miles,
+               to_home_target_minutes = :to_home_target_minutes
+           WHERE id = 1""",
+        {**settings, "home": settings["home"] or None, "work": settings["work"] or None},
+    )
+    return get_route_settings(db)
+
+
+def route_defaults(db, direction):
+    settings = get_route_settings(db)
+    origin, destination = ("home", "work") if direction == "to_work" else ("work", "home")
+    return {
+        "origin": settings[origin],
+        "destination": settings[destination],
+        "distance_miles": settings[f"{direction}_distance_miles"],
+        "target_minutes": settings[f"{direction}_target_minutes"],
+    }
 
 
 def serialize(row: sqlite3.Row, stops=()) -> dict:
@@ -53,6 +87,7 @@ def serialize(row: sqlite3.Row, stops=()) -> dict:
         "timed_out": bool(row["timed_out"]),
         "stops": stop_list,
         "stop_seconds": sum(s["seconds"] for s in stop_list),
+        **{field: row[field] for field in ROUTE_FIELDS},
     }
 
 
@@ -108,7 +143,9 @@ def start(db, direction, now=None):
     if get_active(db):
         raise ServiceError(409, "A commute is already in progress.")
     cur = db.execute(
-        "INSERT INTO commutes (direction, started_at) VALUES (?, ?)", (direction, _iso(now))
+        """INSERT INTO commutes (direction, started_at, origin, destination, distance_miles, target_minutes)
+           VALUES (:direction, :started_at, :origin, :destination, :distance_miles, :target_minutes)""",
+        {"direction": direction, "started_at": _iso(now), **route_defaults(db, direction)},
     )
     return _out(db, _row(db, cur.lastrowid))
 
@@ -174,8 +211,16 @@ def create(db, *, direction, started_at, ended_at, rating=None, notes=None, stop
     _check_times(started_at, ended_at, _now(now))
     stops = _check_stops(stops or [], started_at, ended_at)
     cur = db.execute(
-        "INSERT INTO commutes (direction, started_at, ended_at, rating, notes) VALUES (?,?,?,?,?)",
-        (direction, _iso(started_at), _iso(ended_at), rating, _notes(notes)),
+        """INSERT INTO commutes (
+               direction, started_at, ended_at, rating, notes, origin, destination, distance_miles, target_minutes
+           ) VALUES (
+               :direction, :started_at, :ended_at, :rating, :notes, :origin, :destination,
+               :distance_miles, :target_minutes
+           )""",
+        {
+            "direction": direction, "started_at": _iso(started_at), "ended_at": _iso(ended_at),
+            "rating": rating, "notes": _notes(notes), **route_defaults(db, direction),
+        },
     )
     _replace_stops(db, cur.lastrowid, stops)
     return _out(db, _row(db, cur.lastrowid))
@@ -192,7 +237,7 @@ def update(db, commute_id, changes, now=None):
         if key in changes and changes[key] is None:
             raise ServiceError(400, f"{key.replace('_', ' ').capitalize()} can't be empty.")
 
-    values = {}
+    values = {field: changes[field] or None for field in ROUTE_FIELDS if field in changes}
     if "direction" in changes:
         values["direction"] = changes["direction"]
 

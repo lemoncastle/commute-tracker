@@ -23,7 +23,12 @@
     <section id="view-track" class="view">
       <h1 class="sr-only">Track a commute</h1>
 
-      <p id="status" class="status" aria-live="polite">Loading…</p>
+      <header class="track-header">
+        <p id="status" class="status" aria-live="polite">Loading…</p>
+        <button type="button" id="open-settings" class="chip settings-button" aria-label="Settings">
+          <span aria-hidden="true">⚙︎</span>
+        </button>
+      </header>
 
       <div class="segmented" role="group" aria-label="Direction" id="direction-picker">
         <button type="button" data-direction="to_work" aria-pressed="true">To work</button>
@@ -87,8 +92,17 @@
         <h2>By departure hour</h2>
         <ul id="by-hour" class="bars"></ul>
 
-        <h2 id="trend-title">Average over time</h2>
-        <div id="trend" class="trend"></div>
+        <h2>Time vs. target</h2>
+        <dl class="totals">
+          <div><dt>Median vs. target</dt><dd id="target-median"></dd></div>
+          <div><dt>At most 5 min over</dt><dd><span id="target-within"></span><small id="target-count"></small></dd></div>
+          <div><dt>Route miles</dt><dd><span id="route-miles"></span><small id="route-mile-count"></small></dd></div>
+        </dl>
+        <p id="target-empty" class="muted" hidden>No target times saved for these commutes.</p>
+        <figure id="target-figure" class="target-figure" hidden>
+          <div id="target-chart" class="trend"></div>
+          <figcaption>Each dot is one commute. Above zero took longer than its target.</figcaption>
+        </figure>
 
         <h2>Time spent commuting</h2>
         <dl id="totals" class="totals"></dl>
@@ -99,6 +113,29 @@
         <span id="excluded" hidden></span>
         <a href="/api/export.csv" download>Download all data (CSV)</a>
       </p>
+    </section>
+    <section id="view-settings" class="view" hidden>
+      <button type="button" id="close-settings" class="chip">Back</button>
+      <h1 id="settings-title" tabindex="-1">Route settings</h1>
+      <p class="muted">These defaults are copied onto new commutes.</p>
+      <form id="settings-form">
+        <fieldset id="settings-fields" class="settings-fields" disabled aria-label="Route defaults">
+          <label class="field">Home name or address <input type="text" name="home" maxlength="200"></label>
+          <label class="field">Work name or address <input type="text" name="work" maxlength="200"></label>
+          <fieldset class="route-group">
+            <legend>Home to work</legend>
+            <label class="field">Distance (mi) <input type="number" name="to_work_distance_miles" min="0.01" step="any"></label>
+            <label class="field">No-traffic target (min) <input type="number" name="to_work_target_minutes" min="1" max="1440"></label>
+          </fieldset>
+          <fieldset class="route-group">
+            <legend>Work to home</legend>
+            <label class="field">Distance (mi) <input type="number" name="to_home_distance_miles" min="0.01" step="any"></label>
+            <label class="field">No-traffic target (min) <input type="number" name="to_home_target_minutes" min="1" max="1440"></label>
+          </fieldset>
+          <button type="submit" class="primary">Save settings</button>
+        </fieldset>
+        <p id="settings-error" class="form-error" role="alert" hidden></p>
+      </form>
     </section>
   </main>
 
@@ -148,6 +185,13 @@
         <button type="button" id="add-stop" class="chip">Add stop</button>
       </div>
       <label class="field">Notes <textarea id="edit-notes" rows="3" maxlength="500"></textarea></label>
+      <details id="edit-route" class="edit-route" hidden>
+        <summary>Route details</summary>
+        <label class="field">Origin name or address <input type="text" name="origin" maxlength="200"></label>
+        <label class="field">Destination name or address <input type="text" name="destination" maxlength="200"></label>
+        <label class="field">Distance (mi) <input type="number" name="distance_miles" min="0.01" step="any"></label>
+        <label class="field">No-traffic target (min) <input type="number" name="target_minutes" min="1" max="1440"></label>
+      </details>
       <p id="edit-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" id="edit-delete" class="danger">Delete</button>

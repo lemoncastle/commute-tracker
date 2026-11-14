@@ -30,6 +30,7 @@ let rateRating, editRating, editDirection = "to_work";
 let originalEdit;
 let recentRequest = 0;
 let statsRequest = 0;
+let settingsBusy = false;
 const originalStops = new WeakMap();
 
 /* ---------- helpers ---------- */
@@ -100,6 +101,17 @@ const serverNow = () => Date.now() + state.clockOffset;
 
 function setPressed(buttons, test) {
   buttons.forEach((b) => b.setAttribute("aria-pressed", String(test(b))));
+}
+
+function fillRouteInputs(container, values) {
+  for (const input of $$("input[name]", container)) {
+    input.value = values?.[input.name] ?? "";
+  }
+}
+
+function routeInputValue(input) {
+  if (input.type === "number") return input.value === "" ? null : input.valueAsNumber;
+  return input.value.trim() || null;
 }
 
 /* ---------- 1 to 5 rating widget ---------- */
@@ -381,6 +393,10 @@ function openEditDialog(row) {
   $("#stops-list").replaceChildren();
   if (!adding) row.stops.forEach(addStopRow);
   $("#edit-notes").value = adding ? "" : row.notes || "";
+  const route = $("#edit-route");
+  route.hidden = adding;
+  route.open = false;
+  fillRouteInputs(route, row);
   originalEdit = adding ? null : {
     row,
     start: $("#edit-start").value,
@@ -404,8 +420,10 @@ async function onEditSubmit(event) {
   const endChanged = endInput !== originalEdit?.end;
   const start = new Date(startChanged ? startInput : row.started_at);
   const end = new Date(endChanged ? endInput : row.ended_at);
-  if (isNaN(start) || isNaN(end)) return showError("Enter both a start and an end time.");
-  if (end <= start) return showError("The end time must be after the start time.");
+  if (startChanged || endChanged) {
+    if (isNaN(start) || isNaN(end)) return showError("Enter both a start and an end time.");
+    if (end <= start) return showError("The end time must be after the start time.");
+  }
 
   // Stops are entered as clock times; work out their dates from the start time.
   const stops = [];
@@ -437,6 +455,19 @@ async function onEditSubmit(event) {
   if (!row || stops.length !== row.stops.length || stops.some((stop, i) =>
     stop.started_at !== row.stops[i].started_at || stop.ended_at !== row.stops[i].ended_at
   )) payload.stops = stops;
+
+  if (row) {
+    const route = $("#edit-route");
+    for (const input of $$("input[name]", route)) {
+      if (!input.validity.valid) {
+        route.open = true;
+        input.reportValidity();
+        return;
+      }
+      const value = routeInputValue(input);
+      if (value !== (row[input.name] ?? null)) payload[input.name] = value;
+    }
+  }
 
   if (Object.keys(payload).length === 0) {
     $("#edit-dialog").close();
@@ -508,8 +539,7 @@ async function loadStats() {
 
   renderBars($("#by-weekday"), data.by_weekday);
   renderBars($("#by-hour"), data.by_hour.map((d) => ({ ...d, label: formatHour(d.hour) })));
-  $("#trend-title").textContent = `Average by ${data.trend.granularity}`;
-  renderTrend($("#trend"), data.trend);
+  renderRouteStats(data.route, data.range, s.count);
   renderTotals($("#totals"), data.totals);
 }
 
@@ -544,26 +574,48 @@ function renderBars(list, rows) {
   }
 }
 
-function renderTrend(el, trend) {
+const signedMinutes = new Intl.NumberFormat(undefined, {
+  signDisplay: "exceptZero",
+  maximumFractionDigits: 1,
+});
+const routeMiles = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
+function renderRouteStats(route, range, count) {
+  const targets = route.target_points.length;
+  $("#target-median").textContent = targets
+    ? `${signedMinutes.format(route.median_difference_seconds / 60)} min` : "—";
+  $("#target-within").textContent = targets
+    ? `${Math.round(100 * route.within_five_minutes / targets)}%` : "—";
+  $("#target-count").textContent = targets ? `${route.within_five_minutes} of ${targets} trips` : "";
+  $("#route-miles").textContent = route.distance_count ? routeMiles.format(route.distance_miles) : "—";
+  $("#route-mile-count").textContent = route.distance_count ? `From ${route.distance_count} of ${count} trips` : "";
+  $("#target-empty").hidden = targets > 0;
+  $("#target-figure").hidden = targets === 0;
+  $("#target-chart").replaceChildren();
+  if (targets) renderTargetChart($("#target-chart"), route.target_points, range);
+}
+
+function renderTargetChart(el, points, range) {
   const NS = "http://www.w3.org/2000/svg";
-  const W = 320, H = 150, pad = { l: 34, r: 12, t: 12, b: 24 };
-  const slots = trend.points;
-  const data = slots
-    .map((p, i) => ({ ...p, i, min: p.avg == null ? null : p.avg / 60 }))
-    .filter((p) => p.min != null);
+  const W = 320, H = 160, pad = { l: 42, r: 12, t: 12, b: 24 };
+  const from = Date.parse(range.start);
+  const lastTrip = points[points.length - 1].start.slice(0, 10);
+  const endDate = lastTrip > range.end ? lastTrip : range.end;
+  const until = Date.parse(endDate) + 86400000;
+  const x = (time) => pad.l + ((time - from) / (until - from)) * (W - pad.l - pad.r);
 
-  el.replaceChildren();
-  if (!data.length) return;
-
-  const lo = Math.max(0, Math.floor(Math.min(...data.map((p) => p.min)) - 2));
-  const hi = Math.ceil(Math.max(...data.map((p) => p.min)) + 2);
-  const x = (i) => pad.l + (slots.length < 2 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (slots.length - 1));
+  let lo = -5, hi = 5;
+  for (const point of points) {
+    const minutes = point.difference_seconds / 60;
+    lo = Math.min(lo, Math.floor(minutes / 5) * 5);
+    hi = Math.max(hi, Math.ceil(minutes / 5) * 5);
+  }
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
 
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `Average commute time by ${trend.granularity}`);
+  svg.setAttribute("aria-label", "Minutes above or below target by commute date");
   const add = (tag, attrs, text) => {
     const node = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
@@ -572,21 +624,25 @@ function renderTrend(el, trend) {
     return node;
   };
 
-  for (const v of [lo, hi]) {
-    add("line", { class: "grid", x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v) });
-    add("text", { x: pad.l - 6, y: y(v) + 3, "text-anchor": "end" }, `${v}m`);
+  for (const v of [lo, 0, hi]) {
+    add("line", { class: v === 0 ? "target-line" : "grid", x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v) });
+    add("text", { x: pad.l - 6, y: y(v) + 3, "text-anchor": "end" }, `${signedMinutes.format(v)}m`);
   }
-  add("text", { x: x(0), y: H - 6, "text-anchor": "start" }, shortDate(slots[0].start));
-  add("text", { x: x(slots.length - 1), y: H - 6, "text-anchor": "end" }, shortDate(slots[slots.length - 1].start));
+  if (range.start === endDate) {
+    add("text", { x: x((from + until) / 2), y: H - 6, "text-anchor": "middle" }, shortDate(endDate));
+  } else {
+    add("text", { x: pad.l, y: H - 6, "text-anchor": "start" }, shortDate(range.start));
+    add("text", { x: W - pad.r, y: H - 6, "text-anchor": "end" }, shortDate(endDate));
+  }
 
-  if (data.length > 1) {
-    add("polyline", { class: "line", points: data.map((p) => `${x(p.i)},${y(p.min)}`).join(" ") });
-  }
-  const radius = slots.length <= 14 ? 3.5 : slots.length <= 31 ? 2.8 : 2.2;
-  for (const p of data) {
-    const dot = add("circle", { class: "dot", cx: x(p.i), cy: y(p.min), r: radius });
+  const radius = points.length > 120 ? 2 : 3.5;
+  for (const point of points) {
+    // Plot the server's local clock time against the server's calendar date labels.
+    const time = Date.parse(point.start.slice(0, 19) + "Z");
+    const minutes = point.difference_seconds / 60;
+    const dot = add("circle", { class: "dot", cx: x(time), cy: y(minutes), r: radius });
     const title = document.createElementNS(NS, "title");
-    title.textContent = `${shortDate(p.start)}: ${formatDuration(p.avg)} (${p.count})`;
+    title.textContent = `${shortDate(point.start.slice(0, 10))}, ${LABEL[point.direction]}: ${signedMinutes.format(minutes)} min`;
     dot.append(title);
   }
   el.append(svg);
@@ -608,18 +664,55 @@ function renderTotals(el, totals) {
   }
 }
 
+/* ---------- route settings ---------- */
+
+async function updateRouteSettings(options) {
+  if (settingsBusy) return;
+  settingsBusy = true;
+  const fields = $("#settings-fields");
+  const error = $("#settings-error");
+  error.hidden = true;
+  fields.disabled = true;
+  try {
+    const settings = await api("/api/settings", options);
+    fillRouteInputs(fields, settings);
+    fields.disabled = false;
+    if (options) toast("Settings saved");
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+    fields.disabled = !options;
+  } finally {
+    settingsBusy = false;
+  }
+}
+
+function onSettingsSubmit(event) {
+  event.preventDefault();
+  const values = Object.fromEntries(
+    $$("input[name]", event.currentTarget).map((input) => [input.name, routeInputValue(input)])
+  );
+  updateRouteSettings({ method: "PUT", body: JSON.stringify(values) });
+}
+
 /* ---------- navigation + wiring ---------- */
 
 function showView(name) {
   $("#view-track").hidden = name !== "track";
   $("#view-stats").hidden = name !== "stats";
+  $("#view-settings").hidden = name !== "settings";
+  $(".tabs").hidden = name === "settings";
   $$(".tabs button").forEach((b) => {
     if (b.dataset.view === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
-  history.replaceState(null, "", name === "stats" ? "#stats" : "#");
+  history.replaceState(null, "", name === "track" ? "#" : `#${name}`);
   window.scrollTo(0, 0);
   if (name === "stats") refreshStatus().then(loadStats).catch((e) => toast(e.message));
+  else if (name === "settings") {
+    $("#settings-title").focus({ preventScroll: true });
+    updateRouteSettings();
+  }
   else refreshTrack().catch((e) => { toast(e.message); renderTrack(); });
 }
 
@@ -628,6 +721,11 @@ function init() {
   editRating = makeRating($("#edit-rating"));
 
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  $("#open-settings").addEventListener("click", () => showView("settings"));
+  $("#close-settings").addEventListener("click", () => {
+    showView("track");
+    $("#open-settings").focus({ preventScroll: true });
+  });
 
   $$("#direction-picker button").forEach((b) =>
     b.addEventListener("click", () => {
@@ -678,13 +776,15 @@ function init() {
   $("#edit-form").addEventListener("submit", onEditSubmit);
   $("#edit-cancel").addEventListener("click", () => $("#edit-dialog").close());
   $("#edit-delete").addEventListener("click", onEditDelete);
+  $("#settings-form").addEventListener("submit", onSettingsSubmit);
 
   // Re-sync when the app comes back to the foreground (e.g. phone unlocked).
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !$("#view-track").hidden) refreshTrack().catch(() => {});
   });
 
-  showView(location.hash === "#stats" ? "stats" : "track");
+  const view = location.hash.slice(1);
+  showView(["stats", "settings"].includes(view) ? view : "track");
 }
 
 document.addEventListener("DOMContentLoaded", init);

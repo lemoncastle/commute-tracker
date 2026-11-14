@@ -47,7 +47,8 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
             continue
         trips.append(
             {"direction": r["direction"], "start": start.astimezone(TZ),
-             "seconds": seconds, "rating": r["rating"]}
+             "seconds": seconds, "rating": r["rating"],
+             "target_minutes": r["target_minutes"], "distance_miles": r["distance_miles"]}
         )
 
     days = PERIOD_DAYS[period]
@@ -79,6 +80,18 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
     for t in selected:
         by_day[t["start"].weekday()].append(t["seconds"])
         by_hr.setdefault(t["start"].hour, []).append(t["seconds"])
+
+    target_points = [
+        {
+            "start": t["start"].isoformat(),
+            "direction": t["direction"],
+            "difference_seconds": t["seconds"] - t["target_minutes"] * 60,
+        }
+        for t in sorted(selected, key=lambda trip: trip["start"])
+        if t["target_minutes"] is not None
+    ]
+    differences = [point["difference_seconds"] for point in target_points]
+    distances = [t["distance_miles"] for t in selected if t["distance_miles"] is not None]
 
     # Average over time: per day for week/month, per week for 6 months/all
     if period in ("week", "month"):
@@ -123,6 +136,13 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
         "by_hour": [
             {"hour": h, "count": len(v), "avg": _avg(v)} for h, v in sorted(by_hr.items())
         ],
+        "route": {
+            "target_points": target_points,
+            "median_difference_seconds": median(differences) if differences else None,
+            "within_five_minutes": sum(value <= 5 * 60 for value in differences),
+            "distance_miles": round(sum(distances), 2) if distances else None,
+            "distance_count": len(distances),
+        },
         "trend": {
             "granularity": granularity,
             "points": [

@@ -78,12 +78,28 @@ button { font: inherit; color: inherit; }
 
 /* ---------- Track ---------- */
 
+.track-header {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
 .status {
-  margin: 0.25rem 0 1rem;
+  grid-column: 2;
+  margin: 0;
   text-align: center;
   font-size: 1.1rem;
   color: var(--muted);
   min-height: 1.6em;
+}
+
+.chip.settings-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 1.4rem;
+  line-height: 1;
 }
 
 .segmented {
@@ -245,9 +261,11 @@ body[data-state="active"] .btn-label {
 
 .trend svg { display: block; width: 100%; height: auto; }
 .trend .grid { stroke: var(--line); stroke-width: 1; }
-.trend .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.trend .dot { fill: var(--accent); }
+.trend .target-line { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.trend .dot { fill: var(--accent); opacity: 0.8; }
 .trend text { fill: var(--muted); font-size: 10px; font-family: var(--font); }
+.target-figure { margin: 0.75rem 0 0; }
+.target-figure figcaption { margin-top: 0.5rem; color: var(--muted); font-size: 0.85rem; }
 
 .totals {
   display: grid;
@@ -400,7 +418,7 @@ dialog .segmented { margin-top: 1rem; }
 
 .field { display: grid; gap: 0.35rem; margin-top: 1rem; font-weight: 600; font-size: 0.95rem; }
 
-input[type="datetime-local"], input[type="time"], textarea {
+input[type="datetime-local"], input[type="time"], input[type="text"], input[type="number"], textarea {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -414,6 +432,26 @@ input[type="datetime-local"], input[type="time"], textarea {
   font-size: 1rem;       /* 16px stops iOS zooming into the field */
 }
 textarea { resize: vertical; }
+
+.settings-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.route-group {
+  min-width: 0;
+  margin: 1.25rem 0;
+  padding: 0 0.85rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.route-group legend { padding: 0 0.35rem; font-weight: 650; }
+.settings-fields:disabled button { opacity: 0.55; cursor: default; }
+.edit-route { margin-top: 1rem; }
+.edit-route summary { cursor: pointer; font-weight: 600; }
 
 .rating { display: flex; align-items: center; gap: 0.15rem; }
 .rating button {

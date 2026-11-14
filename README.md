@@ -157,7 +157,26 @@ It writes `data/backups/commutes-YYYY-MM-DD.db`. Copy that folder to another dev
 
 ## Settings
 
-Set these under `environment:` in the compose file.
+On the **Track** screen, tap the gear button to open **Settings** and enter a home and work name or address. Set the distance in miles and the no-traffic target time in minutes for each direction. All fields are optional.
+
+Every new commute copies the defaults for its direction, including trips started by CarPlay and trips added by hand. Changing the defaults affects future commutes. To edit the four values on an existing commute, open it under **Recent commutes** and expand **Route details**. Changing a saved trip's direction leaves its route details as entered. Older commutes start with blank route fields.
+
+The CSV includes distance and target time. Home and work names or addresses are saved in the database and its backups.
+
+### Fill route details on older commutes
+
+After updating the app and saving route defaults, back up the database and preview the one-time update on ZimaOS:
+
+```bash
+sudo docker exec commute-tracker python -m app.backup
+sudo docker exec commute-tracker python -m app.backfill_routes
+```
+
+If the preview looks right, repeat the backfill command with `--apply`. By default it only fills blank fields on finished commutes, using the saved defaults for their direction. Use `--before YYYY-MM-DD` to limit it to departures before that date in the app's timezone, or `--id ID` to target a single commute using the ID in the CSV. Use `--overwrite` if you want configured defaults to replace existing values on the selected trips. Use the same filters on the preview and apply commands.
+
+Locally, run `python -m app.backfill_routes` from the project folder. Add `--db PATH` to work on a specific database file.
+
+Set deployment options under `environment:` in the compose file.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -172,6 +191,7 @@ Set these under `environment:` in the compose file.
 - **Edit:** tap a recent commute to change times, direction, stops, rating or notes, or delete it. **Add commute** records one by hand.
 - **Stops:** in the edit screen, add stops with a stopped and continued time. Stats use moving time (total minus stops); the list shows the full time.
 - **Stats:** filter by week (last 7 days), month (last 30), 6 months, or all, and by direction.
+- **Time vs. target:** compare moving time against the target saved on each trip. At most 5 min over includes trips that beat their target. Route miles adds the saved distances for the selected trips with a distance.
 - **Security:** there is no login. Do not forward port 8099 on your router.
 
 ## API
@@ -182,10 +202,12 @@ Set these under `environment:` in the compose file.
 | POST | `/api/commutes/start` | `{"direction": "to_work" \| "to_home"}` |
 | POST | `/api/commutes/end` | End the running commute |
 | POST | `/api/commutes` | Add a finished one: `direction`, `started_at`, `ended_at`, optional `rating`, `notes`, `stops` |
-| PATCH | `/api/commutes/{id}` | Change fields; `stops` replaces all stops |
+| PATCH | `/api/commutes/{id}` | Change fields, including `origin`, `destination`, `distance_miles`, and `target_minutes`. Send `null` to clear a route field. `stops` replaces all stops. |
 | GET | `/api/commutes?limit=10&offset=0` | One page, newest first: `{items, total}` |
 | DELETE | `/api/commutes/{id}` | Delete a commute |
 | GET | `/api/stats?direction=all&period=month` | Stats (`period`: `week`, `month`, `6months`, `all`) |
+| GET | `/api/settings` | Read route defaults |
+| PUT | `/api/settings` | Replace the route defaults. Send `home`, `work`, `to_work_distance_miles`, `to_work_target_minutes`, `to_home_distance_miles`, and `to_home_target_minutes`. Use `null` for any blank field. |
 | GET | `/api/export.csv` | Download all data |
 
 API clients can call `GET /api/status` before fetching history or stats to apply the timeout. The Docker health check uses `GET /api/health`, which returns 204 without changing data.
