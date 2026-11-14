@@ -6,7 +6,7 @@ Python (FastAPI) + SQLite + plain HTML/CSS/JS, in one Docker container. No login
 
 ```
 app/        Python backend (main.py = routes, service.py = rules, stats.py, database.py, backup.py)
-static/     the web page (index.html, style.css, app.js, icons)
+static/     the web page (index.html, style.css, JavaScript modules, icons)
 Dockerfile, requirements.txt
 docker-compose.yml          build and run from a terminal
 docker-compose.zimaos.yml   import into ZimaOS (gives a home screen icon)

@@ -106,14 +106,13 @@ def _stops_for(db, ids):
     return stops
 
 
-def _out(db, row):
-    """A commute as a dict, with its stops."""
-    return serialize(row, _stops_for(db, [row["id"]])[row["id"]])
-
-
 def _serialize_rows(db, rows):
     stops = _stops_for(db, [row["id"] for row in rows])
     return [serialize(row, stops[row["id"]]) for row in rows]
+
+
+def _out(db, row):
+    return _serialize_rows(db, [row])[0]
 
 
 def get_active(db):
