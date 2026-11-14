@@ -39,22 +39,19 @@ def backfill(db, *, apply, overwrite, scope, params):
         if profile["active"]:
             profile_scope = "(profile_id = :profile OR profile_id IS NULL)"
         for direction in results:
-            defaults = route_defaults(profile, direction)
-            fields = [field for field in ROUTE_FIELDS if defaults[field] is not None]
-            if not fields:
+            defaults = {
+                field: value for field, value in route_defaults(profile, direction).items()
+                if value is not None
+            }
+            if not defaults:
                 continue
             bindings = {**params, **defaults, "direction": direction, "profile": profile["id"]}
-            # Only configured fields participate. All SQL identifiers come from ROUTE_FIELDS.
-            needs_update = " OR ".join(
-                f"{field} IS NOT :{field}" if overwrite else f"{field} IS NULL"
-                for field in fields
-            )
+            # Use the same value expressions to find and update changed rows.
+            values = {field: f":{field}" if overwrite else f"COALESCE({field}, :{field})" for field in defaults}
+            needs_update = " OR ".join(f"{field} IS NOT {value}" for field, value in values.items())
             where = f"{scope} AND {profile_scope} AND direction = :direction AND ({needs_update})"
             if apply:
-                assignments = ", ".join(
-                    f"{field} = :{field}" if overwrite else f"{field} = COALESCE({field}, :{field})"
-                    for field in fields
-                )
+                assignments = ", ".join(f"{field} = {value}" for field, value in values.items())
                 results[direction] += db.execute(f"UPDATE commutes SET {assignments} WHERE {where}", bindings).rowcount
             else:
                 results[direction] += db.execute(f"SELECT COUNT(*) FROM commutes WHERE {where}", bindings).fetchone()[0]
@@ -86,10 +83,10 @@ def main():
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE" if args.apply else "BEGIN")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(commutes)")}
-            has_settings = db.execute(
+            has_profiles = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'commute_profiles'"
             ).fetchone()
-            if not has_settings or not {"profile_id", *ROUTE_FIELDS}.issubset(columns):
+            if not has_profiles or not {"profile_id", *ROUTE_FIELDS}.issubset(columns):
                 parser.exit(1, f"Database needs the commute profiles upgrade first: {path}\n")
             scope, params = finished_scope(args.since, args.before, args.id)
             if args.profile is None:

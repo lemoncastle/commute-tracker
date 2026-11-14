@@ -15,6 +15,10 @@ def list_profiles(db):
     return [_as_profile(row) for row in db.execute("SELECT * FROM commute_profiles ORDER BY id")]
 
 
+def profile_options(db):
+    return [_as_profile(row) for row in db.execute("SELECT id, name, active FROM commute_profiles ORDER BY id")]
+
+
 def get_profile(db, profile_id):
     return _as_profile(db.execute("SELECT * FROM commute_profiles WHERE id = ?", (profile_id,)).fetchone())
 
@@ -28,27 +32,23 @@ def _settings_values(settings):
 
 
 def create_profile(db, profile):
+    values = {"name": profile["name"], **_settings_values(profile)}
+    columns = ", ".join(values)
+    placeholders = ", ".join(f":{field}" for field in values)
     row = db.execute(
-        """INSERT INTO commute_profiles
-           (name, home, work, to_work_distance_miles, to_work_target_minutes,
-            to_home_distance_miles, to_home_target_minutes)
-           VALUES (:name, :home, :work, :to_work_distance_miles, :to_work_target_minutes,
-                   :to_home_distance_miles, :to_home_target_minutes)""",
-        {"name": profile["name"], **_settings_values(profile)},
+        f"INSERT INTO commute_profiles ({columns}) VALUES ({placeholders})", values
     )
     return get_profile(db, row.lastrowid)
 
 
 def update_profile(db, profile_id, profile):
+    return _update_fields(db, profile_id, {"name": profile["name"], **_settings_values(profile)})
+
+
+def _update_fields(db, profile_id, values):
+    assignments = ", ".join(f"{field} = :{field}" for field in values)
     changed = db.execute(
-        """UPDATE commute_profiles
-           SET name = :name, home = :home, work = :work,
-               to_work_distance_miles = :to_work_distance_miles,
-               to_work_target_minutes = :to_work_target_minutes,
-               to_home_distance_miles = :to_home_distance_miles,
-               to_home_target_minutes = :to_home_target_minutes
-           WHERE id = :id""",
-        {"id": profile_id, "name": profile["name"], **_settings_values(profile)},
+        f"UPDATE commute_profiles SET {assignments} WHERE id = :id", {**values, "id": profile_id}
     )
     return get_profile(db, profile_id) if changed.rowcount else None
 
@@ -56,8 +56,8 @@ def update_profile(db, profile_id, profile):
 def activate_profile(db, profile_id):
     db.execute("BEGIN IMMEDIATE")
     profile = get_profile(db, profile_id)
-    if profile is None:
-        return None
+    if profile is None or profile["active"]:
+        return profile
     db.execute("UPDATE commute_profiles SET active = 0 WHERE active = 1")
     db.execute("UPDATE commute_profiles SET active = 1 WHERE id = ?", (profile_id,))
     return {**profile, "active": True}
@@ -65,8 +65,8 @@ def activate_profile(db, profile_id):
 
 def save_active_settings(db, settings):
     db.execute("BEGIN IMMEDIATE")
-    profile = active_profile(db)
-    return update_profile(db, profile["id"], {**settings, "name": profile["name"]})
+    profile_id = db.execute("SELECT id FROM commute_profiles WHERE active = 1").fetchone()["id"]
+    return _update_fields(db, profile_id, _settings_values(settings))
 
 
 def route_defaults(profile, direction):

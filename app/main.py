@@ -190,16 +190,14 @@ def stats(
 ):
     def run(db):
         db.execute("BEGIN")
-        available = profiles.list_profiles(db)
+        options = profiles.profile_options(db)
+        selected = profile
         if profile == "active":
-            selected = next(item["id"] for item in available if item["active"])
+            selected = next(item["id"] for item in options if item["active"])
         elif profile == "unassigned":
             selected = None
-        else:
-            selected = profile
-            if profile != "all" and not any(item["id"] == profile for item in available):
-                raise HTTPException(404, "Commute profile not found.")
-        options = [{key: item[key] for key in ("id", "name", "active")} for item in available]
+        elif isinstance(profile, int) and not any(item["id"] == profile for item in options):
+            raise HTTPException(404, "Commute profile not found.")
         return service.stats_rows(db, selected), options
 
     rows, options = _call(run)

@@ -104,16 +104,23 @@ def init_db() -> None:
         for column, ddl in MIGRATIONS.items():
             if column not in existing:
                 db.execute(ddl)
-        if not db.execute("SELECT 1 FROM commute_profiles LIMIT 1").fetchone():
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'route_settings'").fetchone():
-                db.execute(
-                    """INSERT INTO commute_profiles
-                       (name, active, home, work, to_work_distance_miles, to_work_target_minutes,
-                        to_home_distance_miles, to_home_target_minutes)
-                       SELECT 'Default commute', 1, home, work, to_work_distance_miles, to_work_target_minutes,
-                              to_home_distance_miles, to_home_target_minutes FROM route_settings WHERE id = 1"""
-                )
-            db.execute(
-                """INSERT INTO commute_profiles (name, active)
-                   SELECT 'Default commute', 1 WHERE NOT EXISTS (SELECT 1 FROM commute_profiles)"""
-            )
+        _seed_profile(db)
+
+
+def _seed_profile(db):
+    if db.execute("SELECT 1 FROM commute_profiles LIMIT 1").fetchone():
+        return
+    has_legacy_settings = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'route_settings'"
+    ).fetchone()
+    if has_legacy_settings:
+        imported = db.execute(
+            """INSERT INTO commute_profiles
+               (name, active, home, work, to_work_distance_miles, to_work_target_minutes,
+                to_home_distance_miles, to_home_target_minutes)
+               SELECT 'Default commute', 1, home, work, to_work_distance_miles, to_work_target_minutes,
+                      to_home_distance_miles, to_home_target_minutes FROM route_settings WHERE id = 1"""
+        )
+        if imported.rowcount:
+            return
+    db.execute("INSERT INTO commute_profiles (name, active) VALUES ('Default commute', 1)")
