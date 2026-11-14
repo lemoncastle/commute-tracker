@@ -2,6 +2,7 @@ import { $, $$, LABEL, api, formatDuration, setPressed, toast } from "./shared.j
 
 let direction = "all";
 let period = "month";
+let profile = "active";
 let statsRequest = 0;
 
 const formatHour = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
@@ -10,8 +11,19 @@ const shortDate = (iso) =>
 
 export async function loadStats() {
   const request = ++statsRequest;
-  const data = await api(`/api/stats?direction=${direction}&period=${period}`);
+  const data = await api(`/api/stats?direction=${direction}&period=${period}&profile=${profile}`);
   if (request !== statsRequest) return;
+  const picker = $("#stats-profile");
+  const active = data.profiles.find((item) => item.active);
+  picker.replaceChildren(
+    new Option(active ? `${active.name} (active)` : "Active profile", "active"),
+    ...data.profiles.filter((item) => !item.active || String(item.id) === profile).map(
+      (item) => new Option(item.name, item.id)
+    ),
+    new Option("Unassigned", "unassigned"),
+    new Option("All profiles", "all"),
+  );
+  picker.value = profile;
   $("#tz").textContent = data.timezone;
 
   const excluded = $("#excluded");
@@ -170,6 +182,11 @@ function renderTotals(el, totals) {
 }
 
 export function initStats() {
+  $("#stats-profile").addEventListener("change", (event) => {
+    profile = event.target.value;
+    loadStats().catch((e) => toast(e.message));
+  });
+
   $$("#period-filter button").forEach((b) =>
     b.addEventListener("click", () => {
       period = b.dataset.period;

@@ -72,9 +72,18 @@
         <button type="button" data-stats="to_home" aria-pressed="false">To home</button>
       </div>
 
-      <p id="stats-range" class="range"></p>
+      <div class="stats-context">
+        <label class="profile-filter">Profile
+          <select id="stats-profile">
+            <option value="active">Active profile</option>
+            <option value="unassigned">Unassigned</option>
+            <option value="all">All profiles</option>
+          </select>
+        </label>
+        <p id="stats-range" class="range"></p>
+      </div>
 
-      <p id="stats-empty" class="empty" hidden>No finished commutes here yet. Track one and your stats will show up.</p>
+      <p id="stats-empty" class="empty" hidden>No finished commutes match these filters.</p>
 
       <div id="stats-body" hidden>
         <dl class="headline">
@@ -116,10 +125,16 @@
     </section>
     <section id="view-settings" class="view" hidden>
       <button type="button" id="close-settings" class="chip">Back</button>
-      <h1 id="settings-title" tabindex="-1">Route settings</h1>
-      <p class="muted">These defaults are copied onto new commutes.</p>
+      <h1 id="settings-title" tabindex="-1">Commute profiles</h1>
+      <div class="profile-controls">
+        <label class="field">Profile <select id="settings-profile" disabled></select></label>
+        <button type="button" id="new-profile" class="chip" disabled>New profile</button>
+        <button type="button" id="activate-profile" class="chip" disabled>Make active</button>
+      </div>
+      <p id="profile-status" class="muted" aria-live="polite"></p>
       <form id="settings-form">
         <fieldset id="settings-fields" class="settings-fields" disabled aria-label="Route defaults">
+          <label class="field">Profile name <input type="text" name="name" maxlength="80" required></label>
           <label class="field">Home name or address <input type="text" name="home" maxlength="200"></label>
           <label class="field">Work name or address <input type="text" name="work" maxlength="200"></label>
           <fieldset class="route-group">
@@ -132,7 +147,7 @@
             <label class="field">Distance (mi) <input type="number" name="to_home_distance_miles" min="0.01" step="any"></label>
             <label class="field">No-traffic target (min) <input type="number" name="to_home_target_minutes" min="1" max="1440"></label>
           </fieldset>
-          <button type="submit" class="primary">Save settings</button>
+          <button type="submit" class="primary">Save profile</button>
         </fieldset>
         <p id="settings-error" class="form-error" role="alert" hidden></p>
       </form>

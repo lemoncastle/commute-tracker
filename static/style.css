@@ -135,7 +135,8 @@ button, input, textarea { touch-action: manipulation; -webkit-tap-highlight-colo
 
 .field { display: grid; gap: 0.35rem; margin-top: 1rem; font-weight: 600; font-size: 0.95rem; }
 
-input[type="datetime-local"], input[type="time"], input[type="text"], input[type="number"], textarea {
+input[type="datetime-local"], input[type="time"], input[type="text"], input[type="number"], textarea,
+.profile-controls select {
   width: 100%;
   min-width: 0;
   min-height: 2.75rem;
@@ -355,7 +356,27 @@ body[data-state="active"] .btn-label {
 
 #view-stats .segmented { margin-bottom: 0.75rem; }
 
-.range { margin: 1rem 0 0; text-align: center; color: var(--muted); font-size: 0.9rem; }
+.stats-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.75rem;
+}
+.range { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.profile-filter { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.profile-filter select {
+  max-width: min(60vw, 14rem);
+  min-height: 2.25rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
 
 .headline {
   display: grid;
@@ -445,6 +466,15 @@ body[data-state="active"] .btn-label {
 .footnote span { display: block; margin-bottom: 0.4rem; }
 
 /* ---------- Settings ---------- */
+
+.profile-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.profile-controls .field { flex: 1 1 9rem; min-width: 0; margin: 0; }
 
 .settings-fields {
   min-width: 0;

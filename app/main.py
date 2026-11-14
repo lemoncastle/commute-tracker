@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
-from . import service
+from . import profiles, service
 from .database import get_db, init_db, utc_now_iso
 from .stats import build_stats
 
@@ -80,6 +80,15 @@ class RouteSettings(BaseModel):
     to_work_target_minutes: TargetMinutes | None
     to_home_distance_miles: DistanceMiles | None
     to_home_target_minutes: TargetMinutes | None
+
+
+class ProfileInput(RouteSettings):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class Profile(ProfileInput):
+    id: int
+    active: bool
 
 
 def _call(fn, *args, **kwargs):
@@ -177,18 +186,60 @@ def delete_commute(commute_id: int):
 def stats(
     direction: Literal["all", "to_work", "to_home"] = "all",
     period: Literal["week", "month", "6months", "all"] = "all",
+    profile: Literal["all", "active", "unassigned"] | int = "all",
 ):
-    return build_stats(_call(service.stats_rows), direction, period)
+    def run(db):
+        db.execute("BEGIN")
+        available = profiles.list_profiles(db)
+        if profile == "active":
+            selected = next(item["id"] for item in available if item["active"])
+        elif profile == "unassigned":
+            selected = None
+        else:
+            selected = profile
+            if profile != "all" and not any(item["id"] == profile for item in available):
+                raise HTTPException(404, "Commute profile not found.")
+        options = [{key: item[key] for key in ("id", "name", "active")} for item in available]
+        return service.stats_rows(db, selected), options
+
+    rows, options = _call(run)
+    return {**build_stats(rows, direction, period), "profiles": options}
 
 
 @app.get("/api/settings", response_model=RouteSettings)
 def get_settings():
-    return _call(service.get_route_settings)
+    return _call(profiles.active_profile)
 
 
 @app.put("/api/settings", response_model=RouteSettings)
 def put_settings(body: RouteSettings):
-    return _call(service.save_route_settings, body.model_dump())
+    return _call(profiles.save_active_settings, body.model_dump())
+
+
+@app.get("/api/profiles", response_model=list[Profile])
+def list_profiles():
+    return _call(profiles.list_profiles)
+
+
+@app.post("/api/profiles", response_model=Profile, status_code=201)
+def create_profile(body: ProfileInput):
+    return _call(profiles.create_profile, body.model_dump())
+
+
+@app.put("/api/profiles/{profile_id}", response_model=Profile)
+def update_profile(profile_id: int, body: ProfileInput):
+    profile = _call(profiles.update_profile, profile_id, body.model_dump())
+    if profile is None:
+        raise HTTPException(404, "Commute profile not found.")
+    return profile
+
+
+@app.post("/api/profiles/{profile_id}/activate", response_model=Profile)
+def activate_profile(profile_id: int):
+    profile = _call(profiles.activate_profile, profile_id)
+    if profile is None:
+        raise HTTPException(404, "Commute profile not found.")
+    return profile
 
 
 @app.get("/api/export.csv")
@@ -198,7 +249,7 @@ def export_csv():
     writer = csv.writer(out)
     writer.writerow(
         ["id", "direction", "started_at_utc", "ended_at_utc", "duration_seconds",
-         "stop_seconds", "stops", "rating", "notes", "timed_out", "distance_miles", "target_minutes"]
+         "stop_seconds", "stops", "rating", "notes", "timed_out", "distance_miles", "target_minutes", "profile_id"]
     )
     for s in commutes:
         stops = ";".join(f"{x['started_at']}|{x['ended_at']}" for x in s["stops"])
@@ -206,7 +257,7 @@ def export_csv():
             [s["id"], s["direction"], s["started_at"], s["ended_at"] or "",
              s["duration_seconds"] if s["duration_seconds"] is not None else "",
              s["stop_seconds"], stops, s["rating"] or "", s["notes"] or "", int(s["timed_out"]),
-             s["distance_miles"], s["target_minutes"]]
+             s["distance_miles"], s["target_minutes"], s["profile_id"]]
         )
     return Response(
         out.getvalue(),

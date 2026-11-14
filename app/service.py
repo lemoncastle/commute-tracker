@@ -4,12 +4,13 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from .profiles import ROUTE_FIELDS, active_route
+
 TIMEOUT = timedelta(hours=float(os.environ.get("COMMUTE_TIMEOUT_HOURS", "4")))
 MAX_DURATION = timedelta(hours=24)
 FUTURE_SLACK = timedelta(minutes=5)
 MAX_NOTES = 500
 MAX_STOPS = 10
-ROUTE_FIELDS = ("origin", "destination", "distance_miles", "target_minutes")
 
 
 class ServiceError(Exception):
@@ -31,39 +32,6 @@ def _parse(s: str) -> datetime:
     return datetime.fromisoformat(s)
 
 
-def get_route_settings(db):
-    return dict(db.execute(
-        """SELECT home, work, to_work_distance_miles, to_work_target_minutes,
-                  to_home_distance_miles, to_home_target_minutes
-           FROM route_settings WHERE id = 1"""
-    ).fetchone())
-
-
-def save_route_settings(db, settings):
-    db.execute(
-        """UPDATE route_settings
-           SET home = :home, work = :work,
-               to_work_distance_miles = :to_work_distance_miles,
-               to_work_target_minutes = :to_work_target_minutes,
-               to_home_distance_miles = :to_home_distance_miles,
-               to_home_target_minutes = :to_home_target_minutes
-           WHERE id = 1""",
-        {**settings, "home": settings["home"] or None, "work": settings["work"] or None},
-    )
-    return get_route_settings(db)
-
-
-def route_defaults(db, direction):
-    settings = get_route_settings(db)
-    origin, destination = ("home", "work") if direction == "to_work" else ("work", "home")
-    return {
-        "origin": settings[origin],
-        "destination": settings[destination],
-        "distance_miles": settings[f"{direction}_distance_miles"],
-        "target_minutes": settings[f"{direction}_target_minutes"],
-    }
-
-
 def serialize(row: sqlite3.Row, stops=()) -> dict:
     duration = None
     if row["ended_at"]:
@@ -79,6 +47,7 @@ def serialize(row: sqlite3.Row, stops=()) -> dict:
     return {
         "id": row["id"],
         "direction": row["direction"],
+        "profile_id": row["profile_id"],
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
         "duration_seconds": duration,
@@ -142,9 +111,9 @@ def start(db, direction, now=None):
     if get_active(db):
         raise ServiceError(409, "A commute is already in progress.")
     cur = db.execute(
-        """INSERT INTO commutes (direction, started_at, origin, destination, distance_miles, target_minutes)
-           VALUES (:direction, :started_at, :origin, :destination, :distance_miles, :target_minutes)""",
-        {"direction": direction, "started_at": _iso(now), **route_defaults(db, direction)},
+        """INSERT INTO commutes (direction, started_at, origin, destination, distance_miles, target_minutes, profile_id)
+           VALUES (:direction, :started_at, :origin, :destination, :distance_miles, :target_minutes, :profile_id)""",
+        {"direction": direction, "started_at": _iso(now), **active_route(db, direction)},
     )
     return _out(db, _row(db, cur.lastrowid))
 
@@ -211,14 +180,14 @@ def create(db, *, direction, started_at, ended_at, rating=None, notes=None, stop
     stops = _check_stops(stops or [], started_at, ended_at)
     cur = db.execute(
         """INSERT INTO commutes (
-               direction, started_at, ended_at, rating, notes, origin, destination, distance_miles, target_minutes
+               direction, started_at, ended_at, rating, notes, origin, destination, distance_miles, target_minutes, profile_id
            ) VALUES (
                :direction, :started_at, :ended_at, :rating, :notes, :origin, :destination,
-               :distance_miles, :target_minutes
+               :distance_miles, :target_minutes, :profile_id
            )""",
         {
             "direction": direction, "started_at": _iso(started_at), "ended_at": _iso(ended_at),
-            "rating": rating, "notes": _notes(notes), **route_defaults(db, direction),
+            "rating": rating, "notes": _notes(notes), **active_route(db, direction),
         },
     )
     _replace_stops(db, cur.lastrowid, stops)
@@ -295,10 +264,11 @@ def list_for_export(db):
     return _serialize_rows(db, rows)
 
 
-def stats_rows(db):
+def stats_rows(db, profile="all"):
     """Finished commutes plus the total seconds spent on stops."""
-    return db.execute(
-        """SELECT c.*, COALESCE((SELECT SUM(strftime('%s', s.ended_at) - strftime('%s', s.started_at))
-                                 FROM stops s WHERE s.commute_id = c.id), 0) AS stop_seconds
-           FROM commutes c WHERE c.ended_at IS NOT NULL"""
-    ).fetchall()
+    query = """SELECT c.*, COALESCE((SELECT SUM(strftime('%s', s.ended_at) - strftime('%s', s.started_at))
+                                    FROM stops s WHERE s.commute_id = c.id), 0) AS stop_seconds
+               FROM commutes c WHERE c.ended_at IS NOT NULL"""
+    if profile == "all":
+        return db.execute(query).fetchall()
+    return db.execute(query + " AND c.profile_id IS ?", (profile,)).fetchall()
