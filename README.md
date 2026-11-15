@@ -69,75 +69,100 @@ Open [localhost:8000](http://localhost:8000). Data is saved in `data/commutes.db
 
 ## Deploy to your server
 
-These steps use Docker Compose on ZimaOS and store data under `/DATA/AppData`. You need SSH access and Docker Compose on the server. Replace `USER` and `SERVER_IP` in the commands below. Connect WireGuard first if you are away from home.
+You need SSH access and Docker Compose on the server. Replace `USER` and `SERVER_IP` in the commands below. Connect WireGuard first if you are away from home.
 
-### 1. Copy the app from your computer
+### Copy the source files
 
-Run from the project folder in PowerShell or a Linux/macOS terminal:
+In ZimaOS Files, create a source folder such as `/DATA/AppData/commute-tracker-src` and drag in `app/`, `static/`, `Dockerfile`, `.dockerignore`, `requirements.txt`, `docker-compose.yml`, and `docker-compose.zimaos.yml`. You can also run these commands from the project folder on your computer:
 
 ```bash
 ssh USER@SERVER_IP "mkdir -p /DATA/AppData/commute-tracker-src"
-scp -r app static Dockerfile requirements.txt docker-compose.yml docker-compose.zimaos.yml USER@SERVER_IP:/DATA/AppData/commute-tracker-src/
+scp -r app static Dockerfile .dockerignore requirements.txt docker-compose.yml docker-compose.zimaos.yml USER@SERVER_IP:/DATA/AppData/commute-tracker-src/
 ```
 
-### 2. Build and start it on the server
+### Build the local image
+
+SSH into the server and change to the folder where you uploaded the `Dockerfile`. The app's Compose files expect the local image tag `commute-tracker:latest`.
 
 ```bash
 ssh USER@SERVER_IP
 cd /DATA/AppData/commute-tracker-src
-sudo docker compose up -d --build
+sudo docker build -t commute-tracker:latest . &&
+  sudo docker image inspect commute-tracker:latest --format '{{.Id}}'
 ```
 
-If needed, edit `TZ` in `docker-compose.yml` before starting.
+Continue once the build succeeds and the inspect command prints a `sha256:` image ID.
 
-Open `http://SERVER_IP:8099`. The app runs in the background and restarts with the server. On iPhone, use **Share → Add to Home Screen** for quick access.
+### Install from the terminal
 
-To check whether it started, run on the server:
+For a local-image install, set `TZ` in `docker-compose.yml`, then start the app from the same source folder over SSH:
 
 ```bash
-sudo docker compose ps
-sudo docker compose logs --tail=50
+sudo docker compose -f docker-compose.yml up -d --no-build --pull never commute-tracker
 ```
 
-### Optional: install through the ZimaOS home screen
+### Optional ZimaOS Home Screen install
 
-For ZimaOS home-screen integration, use this route **instead of** the `up -d --build` command above:
+Use this route for a first-time install if your ZimaOS dashboard can install from a local image. In `docker-compose.zimaos.yml`, set the `icon` URL to `http://SERVER_IP:8099/static/icon.png` and check `TZ` and the port. Select **+ → Install a customized app → Import**, then paste the file. If the dashboard reports a registry pull error for `commute-tracker`, use the terminal install above.
 
-1. In `/DATA/AppData/commute-tracker-src` on the server, run `sudo docker compose build`.
-2. In `docker-compose.zimaos.yml`, change the `icon` URL to `http://SERVER_IP:8099/static/icon.png` using your actual server IP. Check `TZ` too.
-3. In ZimaOS, select **+ → Install a customized app → import**, paste the contents of that file, and install.
-
-If you already started the terminal deployment, run `sudo docker compose down` from the server's source folder before importing. Both routes use the same container name and saved data folder.
+Both methods use the same container name and data folder. Open `http://SERVER_IP:8099` or use the ZimaOS Home Screen tile if available. On iPhone, use **Share → Add to Home Screen** for quick access.
 
 ---
 
 ## Update the server after changing code
 
-**On your computer**, run the copy command again from the project folder:
+Upload the updated source, back up the database, and build `commute-tracker:latest`. Then apply the update from the app's **Settings** in ZimaOS or recreate the container over SSH.
 
-```bash
-scp -r app static Dockerfile requirements.txt docker-compose.yml docker-compose.zimaos.yml USER@SERVER_IP:/DATA/AppData/commute-tracker-src/
-```
+Drag the updated `app/`, `static/`, `Dockerfile`, `.dockerignore`, and `requirements.txt` into your server's source folder, or copy them with `scp` as above. Copy updated Compose files only if you intend to change them. Carry over any custom settings.
 
-This replaces the server's Compose files too. Keep any custom timezone, port, or icon settings in the files you copy.
-
-**Connect to the server**, then back up the running app, rebuild, and recreate it:
+SSH into the server and change to your source folder:
 
 ```bash
 ssh USER@SERVER_IP
 cd /DATA/AppData/commute-tracker-src
 sudo docker exec commute-tracker python -m app.backup
-sudo docker compose up -d --build
+sudo docker build -t commute-tracker:latest . &&
+  sudo docker image inspect commute-tracker:latest --format '{{.Id}}'
 ```
 
-If you installed through ZimaOS, replace the last command with:
+### Update an app installed from the ZimaOS Home Screen
+
+Once the backup and build succeed, open **Commute Tracker → Settings** from the ZimaOS Home Screen and apply the update there. Keep the image set to `commute-tracker:latest`. When ZimaOS finishes rebuilding the app, open the tile and refresh the page.
+
+#### SSH fallback for a registry pull or rebuild error
+
+Look up the project name and Compose file of the installed app:
 
 ```bash
-sudo docker compose build
-sudo docker compose -f docker-compose.zimaos.yml up -d --force-recreate
+sudo docker inspect commute-tracker --format 'project={{index .Config.Labels "com.docker.compose.project"}} service={{index .Config.Labels "com.docker.compose.service"}} files={{index .Config.Labels "com.docker.compose.project.config_files"}}'
 ```
 
-Refresh the browser after updating. Restarting the old container alone does not load new code. Your saved commutes stay in `/DATA/AppData/commute-tracker/data`; the database upgrades itself on startup.
+Replace `PROJECT_NAME` with the value after `project=`. From `files=`, use the installed `docker-compose.yml` under `/var/lib/casaos/apps/` to keep the app's configured port, data mount, and environment. The service should be `commute-tracker` and its `image:` should be `commute-tracker:latest`. If the image name includes a registry prefix, change that service's `image:` in the installed YAML to `commute-tracker:latest` before running the command.
+
+```bash
+sudo docker compose -p PROJECT_NAME -f "/PATH/TO/INSTALLED/docker-compose.yml" \
+  up -d --force-recreate --no-build --pull never commute-tracker
+```
+
+This recreates the container using the local image. If you see a container-name conflict, check the project and file reported by `docker inspect`.
+
+### Update an app installed from the terminal
+
+After backing up and building the image, run this from the same source folder you used to install it:
+
+```bash
+sudo docker compose -f docker-compose.yml up -d --force-recreate --no-build --pull never commute-tracker
+```
+
+### Check the update
+
+```bash
+sudo docker ps --filter 'name=^/commute-tracker$'
+sudo docker logs --tail=50 commute-tracker
+curl -sS -o /dev/null -w 'Profiles API: %{http_code}\n' http://127.0.0.1:8099/api/profiles
+```
+
+Once the app starts, the Profiles API should return `200`. Use your configured port if it differs from `8099`. Then refresh the app in your browser or open it from the ZimaOS Home Screen. The database upgrades on startup and stays in the existing data mount (`/DATA/AppData/commute-tracker/data` by default).
 
 ---
 

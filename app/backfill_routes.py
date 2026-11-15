@@ -112,11 +112,20 @@ if __name__ == "__main__":
     main()
 
 
-# create a back first
+# On ZimaOS, back up the database before applying changes.
 # sudo docker exec commute-tracker python -m app.backup
 
-# dry run to check if good
-# sudo docker exec commute-tracker python -m app.backfill_routes
+# Assign finished, unassigned trips to a profile and keep their saved route details.
+# Find the destination ID under Track → gear → Commute profiles. Replace 1 with that ID.
+# sudo docker exec commute-tracker python -m app.backfill_routes --profile 1
+# sudo docker exec commute-tracker python -m app.backfill_routes --profile 1 --apply
 
-# apply it
+# For either mode, use --since YYYY-MM-DD (inclusive), --before YYYY-MM-DD
+# (exclusive), or --id COMMUTE_ID to narrow the selection. Dates use the app's
+# timezone. Check the preview, then use the same filters with --apply.
+
+# Fill blank route fields from each trip's profile, or the active profile for
+# unassigned trips. Assign profiles first if your history spans different jobs.
+# sudo docker exec commute-tracker python -m app.backfill_routes
 # sudo docker exec commute-tracker python -m app.backfill_routes --apply
+# Add --overwrite to replace existing route values with configured defaults.
