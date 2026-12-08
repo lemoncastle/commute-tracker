@@ -161,6 +161,12 @@ def add_commute(body: NewCommute):
     )
 
 
+@app.get("/api/commutes/{commute_id}")
+def get_commute(commute_id: int):
+    """Read a finished commute, including its stops, for a direct edit link."""
+    return _call(service.get_finished, commute_id)
+
+
 @app.patch("/api/commutes/{commute_id}")
 def edit_commute(commute_id: int, body: CommuteUpdate):
     changes = body.model_dump(exclude_unset=True)

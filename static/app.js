@@ -1,4 +1,5 @@
-import { $, $$, toast } from "./shared.js";
+import { $, $$, api, toast } from "./shared.js";
+import { openEditDialog } from "./commute-dialogs.js";
 import { initTrack, refreshStatus, showTrack } from "./track.js";
 import { initStats, loadStats } from "./stats.js";
 import { initSettings, showSettings } from "./settings.js";
@@ -23,7 +24,7 @@ function showView(name) {
   }
 }
 
-function init() {
+async function init() {
   initTrack();
   initStats();
   initSettings();
@@ -35,8 +36,19 @@ function init() {
     $("#open-settings").focus({ preventScroll: true });
   });
 
-  const view = location.hash.slice(1);
+  const commuteId = new URLSearchParams(location.search).get("commute");
+  const view = commuteId !== null ? "track" : location.hash.slice(1);
   showView(["stats", "settings"].includes(view) ? view : "track");
+  if (commuteId === null) return;
+  try {
+    if (!/^[1-9]\d*$/.test(commuteId) || !Number.isSafeInteger(Number(commuteId))) {
+      throw new Error("Invalid commute link.");
+    }
+    const commute = await api(`/api/commutes/${commuteId}`);
+    openEditDialog(commute);
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 document.addEventListener("DOMContentLoaded", init);

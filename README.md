@@ -225,11 +225,22 @@ Set deployment options under `environment:` in the compose file.
 
 ## API
 
+### Open a commute from an iPhone shortcut
+
+After **Get Contents of URL** sends `POST /api/commutes/end`, add **Get Dictionary Value** and get `id` from that response. Add a **URL** action with `https://your-website.com/?commute=` followed by the dictionary value variable, then **Open URLs**. Use your actual website address.
+
+The page opens that finished commute's edit dialog with its existing notes and rating. Save to update that trip. The link works for older commutes too, even outside the first page of Recent commutes. A missing or unfinished commute shows an error. The page removes the parameter after reading it, so refreshing or switching tabs does not reopen the dialog.
+
+Keep a network connection until notes are saved. If the shortcut turns on Airplane Mode, enable Wi-Fi and connect to a network that can reach the app.
+
+### Endpoints
+
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/status` | Running commute (or `null`); also applies the timeout |
 | POST | `/api/commutes/start` | `{"direction": "to_work" \| "to_home"}` |
 | POST | `/api/commutes/end` | End the running commute |
+| GET | `/api/commutes/{id}` | Read a finished commute, including stops; 404 if missing, 409 if still running |
 | POST | `/api/commutes` | Add a finished one: `direction`, `started_at`, `ended_at`, optional `rating`, `notes`, `stops` |
 | PATCH | `/api/commutes/{id}` | Change fields, including `origin`, `destination`, `distance_miles`, and `target_minutes`. Send `null` to clear a route field. `stops` replaces all stops. |
 | GET | `/api/commutes?limit=10&offset=0` | One page, newest first: `{items, total}` |

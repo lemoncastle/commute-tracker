@@ -88,6 +88,15 @@ def get_active(db):
     return db.execute("SELECT * FROM commutes WHERE ended_at IS NULL").fetchone()
 
 
+def get_finished(db, commute_id):
+    row = _row(db, commute_id)
+    if row is None:
+        raise ServiceError(404, "Commute not found.")
+    if row["ended_at"] is None:
+        raise ServiceError(409, "End this commute before editing it.")
+    return _out(db, row)
+
+
 def close_stale(db, now=None):
     """If the open commute is older than the timeout, close it at start + timeout
     and flag it so it can be fixed by hand. Returns the closed row, or None."""
