@@ -20,7 +20,7 @@
 <body data-state="idle">
   <main>
     <!-- TRACK -->
-    <section id="view-track" class="view">
+    <section id="view-track">
       <h1 class="sr-only">Track a commute</h1>
 
       <header class="track-header">
@@ -56,7 +56,7 @@
     </section>
 
     <!-- STATS -->
-    <section id="view-stats" class="view" hidden>
+    <section id="view-stats" hidden>
       <h1 class="sr-only">Stats</h1>
 
       <div class="segmented" role="group" aria-label="Time period" id="period-filter">
@@ -123,7 +123,7 @@
         <a href="/api/export.csv" download>Download all data (CSV)</a>
       </p>
     </section>
-    <section id="view-settings" class="view" hidden>
+    <section id="view-settings" hidden>
       <button type="button" id="close-settings" class="chip">Back</button>
       <h1 id="settings-title" tabindex="-1">Commute profiles</h1>
       <div class="profile-controls">
@@ -165,7 +165,7 @@
       <h2 id="rate-title">Commute saved</h2>
       <p id="rate-sub" class="muted"></p>
       <div class="field">
-        <span class="field-label" id="rate-rating-label">How was it?</span>
+        <span id="rate-rating-label">How was it?</span>
         <div class="rating" id="rate-rating" role="group" aria-labelledby="rate-rating-label"></div>
       </div>
       <label class="field">Notes
@@ -191,11 +191,11 @@
       <label class="field">Arrived at <input type="datetime-local" id="edit-end" required></label>
       <label hidden><input type="checkbox" id="confirm-end"> Confirm displayed arrival time</label>
       <div class="field">
-        <span class="field-label" id="edit-rating-label">Rating</span>
+        <span id="edit-rating-label">Rating</span>
         <div class="rating" id="edit-rating" role="group" aria-labelledby="edit-rating-label"></div>
       </div>
       <div class="field">
-        <span class="field-label">Stops</span>
+        <span>Stops</span>
         <ul id="stops-list" class="stops"></ul>
         <button type="button" id="add-stop" class="chip">Add stop</button>
       </div>

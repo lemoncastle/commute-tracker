@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 PERIOD_DAYS = {"week": 7, "month": 30, "6months": 182, "all": None}
-WEEKLY_BUCKETS = {"6months": 26}      # "all" is sized from the data (4 to 52 weeks)
 
 
 def _load_tz() -> ZoneInfo:
@@ -93,32 +92,6 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
     differences = [point["difference_seconds"] for point in target_points]
     distances = [t["distance_miles"] for t in selected if t["distance_miles"] is not None]
 
-    # Average over time: per day for week/month, per week for 6 months/all
-    if period in ("week", "month"):
-        granularity = "day"
-        buckets = {}
-        for t in selected:
-            buckets.setdefault(t["start"].date(), []).append(t["seconds"])
-        points = []
-        for i in range(days):
-            d = window_start + timedelta(days=i)
-            points.append((d, buckets.get(d, [])))
-    else:
-        granularity = "week"
-        buckets = {}
-        for t in selected:
-            d = t["start"].date()
-            buckets.setdefault(d - timedelta(days=d.weekday()), []).append(t["seconds"])
-        if period == "all":
-            earliest = min(buckets) if buckets else this_monday
-            n = max(4, min(52, (this_monday - earliest).days // 7 + 1))
-        else:
-            n = WEEKLY_BUCKETS[period]
-        points = [
-            (this_monday - timedelta(weeks=i), buckets.get(this_monday - timedelta(weeks=i), []))
-            for i in range(n - 1, -1, -1)
-        ]
-
     def total(pred):
         v = [t["seconds"] for t in trips if pred(t["start"].date())]
         return {"seconds": round(sum(v)), "count": len(v)}
@@ -142,12 +115,6 @@ def build_stats(rows, direction="all", period="all", now: datetime | None = None
             "within_five_minutes": sum(value <= 5 * 60 for value in differences),
             "distance_miles": round(sum(distances), 2) if distances else None,
             "distance_count": len(distances),
-        },
-        "trend": {
-            "granularity": granularity,
-            "points": [
-                {"start": d.isoformat(), "count": len(v), "avg": _avg(v)} for d, v in points
-            ],
         },
         "totals": {
             "week": total(lambda d: d >= this_monday),
